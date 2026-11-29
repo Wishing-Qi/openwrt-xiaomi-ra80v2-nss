@@ -53,7 +53,7 @@ define Device/xiaomi_ax3000-v2
 	DEVICE_DTS := ipq5018-xiaomi-ax3000-v2
 	DEVICE_DTS_CONFIG := config@mp03.3
 	DEVICE_PACKAGES := ath11k-firmware-ipq5018-qcn6122 ipq-wifi-xiaomi_ax3000-v2 \
-		uboot-envtools zram-swap kmod-lib-zstd kmod-mtd-rw
+		uboot-envtools zram-swap kmod-lib-lzo kmod-lib-lz4 kmod-lib-zstd kmod-mtd-rw
 endef
 TARGET_DEVICES += xiaomi_ax3000-v2
 EOF
@@ -86,14 +86,14 @@ if [ -f "$SSDK_MK" ] && ! grep -q 'AutoLoad,30,qca-ssdk,1' "$SSDK_MK"; then
     sed -i 's/AutoLoad,30,qca-ssdk)/AutoLoad,30,qca-ssdk,1)/' "$SSDK_MK"
 fi
 
-# Enable ZSTD backend in kernel config for zram-swap on IPQ50xx (256MB RAM)
-KCONF_IPQ="$OW/target/linux/qualcommax/ipq50xx/config-default"
-if [ -f "$KCONF_IPQ" ] && ! grep -q 'CONFIG_ZRAM_BACKEND_ZSTD=y' "$KCONF_IPQ"; then
-    cat >> "$KCONF_IPQ" << 'EOF'
-CONFIG_ZRAM_BACKEND_ZSTD=y
-CONFIG_ZRAM_DEF_COMP_ZSTD=y
-CONFIG_ZRAM_DEF_COMP="zstd"
-EOF
+# Ensure kmod-zram in package/kernel/linux/modules/other.mk enables LZO/LZO-RLE, LZ4 and ZSTD
+# backends when kmod-lib-lzo, kmod-lib-lz4 and kmod-lib-zstd are selected in .config
+OTHER_MK="$OW/package/kernel/linux/modules/other.mk"
+if [ -f "$OTHER_MK" ] && ! grep -q 'CONFIG_ZRAM_BACKEND_ZSTD=y' "$OTHER_MK"; then
+    sed -i '/CONFIG_ZSMALLOC_STAT=n/a \
+\tCONFIG_ZRAM_BACKEND_LZO=y \\\
+\tCONFIG_ZRAM_BACKEND_LZ4=y \\\
+\tCONFIG_ZRAM_BACKEND_ZSTD=y \\' "$OTHER_MK"
 fi
 
 CAL_SH="$OW/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata"
@@ -229,6 +229,12 @@ if old in t:
     p.write_text(t.replace(old, new, 1))
     print("  patched luci-base network.js: bridge member ports inherit parent interface label (e.g. eth1 -> (lan))")
 '
+fi
+
+LUCI_SYS_JS="$OW/feeds/luci/modules/luci-mod-system/htdocs/luci-static/resources/view/system/system.js"
+if [ -f "$LUCI_SYS_JS" ] && ! grep -q "o.value('lzo-rle'" "$LUCI_SYS_JS"; then
+    sed -i "/o\.value('lzo', 'lzo');/a \\\\\t\to.value('lzo-rle', 'lzo-rle');" "$LUCI_SYS_JS"
+    echo "  patched luci-mod-system system.js: added lzo-rle to ZRam Compression Algorithm menu"
 fi
 
 # ---------------------------------------------------------------- 6. rootfs overlay
