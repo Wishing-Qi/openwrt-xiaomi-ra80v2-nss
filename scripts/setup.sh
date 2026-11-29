@@ -3,6 +3,7 @@
 #
 # Usage:  scripts/setup.sh /path/to/openwrt
 set -euo pipefail
+umask 022
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 OW=${1:?usage: $0 /path/to/openwrt}
@@ -85,6 +86,16 @@ if [ -f "$SSDK_MK" ] && ! grep -q 'AutoLoad,30,qca-ssdk,1' "$SSDK_MK"; then
     sed -i 's/AutoLoad,30,qca-ssdk)/AutoLoad,30,qca-ssdk,1)/' "$SSDK_MK"
 fi
 
+# Enable ZSTD backend in kernel config for zram-swap on IPQ50xx (256MB RAM)
+KCONF_IPQ="$OW/target/linux/qualcommax/ipq50xx/config-default"
+if [ -f "$KCONF_IPQ" ] && ! grep -q 'CONFIG_ZRAM_BACKEND_ZSTD=y' "$KCONF_IPQ"; then
+    cat >> "$KCONF_IPQ" << 'EOF'
+CONFIG_ZRAM_BACKEND_ZSTD=y
+CONFIG_ZRAM_DEF_COMP_ZSTD=y
+CONFIG_ZRAM_DEF_COMP="zstd"
+EOF
+fi
+
 CAL_SH="$OW/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata"
 if ! grep -q 'xiaomi,ax3000-v2)' "$CAL_SH"; then
     sed -i '/"ath11k\/IPQ5018\/hw1.0\/cal-ahb-c000000.wifi.bin")/,/esac/{
@@ -164,13 +175,20 @@ rm -f "$OW/target/linux/qualcommax/patches-6.12/0820-arm64-dts-qcom-add-xiaomi-a
 
 # ---------------------------------------------------------------- 4. feed
 say "Registering the custom NSS package feed"
+LOCAL_FEED="$OW/feed-ra80v2"
+rm -rf "$LOCAL_FEED"
+mkdir -p "$LOCAL_FEED"
+cp -r "$HERE/feed/." "$LOCAL_FEED/"
+find "$LOCAL_FEED" -type d -exec chmod 755 {} +
+find "$LOCAL_FEED" -type f -exec chmod 644 {} +
+
 FEEDS="$OW/feeds.conf"
 [ -f "$FEEDS" ] || cp "$OW/feeds.conf.default" "$FEEDS"
-grep -q '^src-link ra80v2 ' "$FEEDS" ||
-    echo "src-link ra80v2 $HERE/feed" >> "$FEEDS"
+sed -i '/^src-link ra80v2 /d' "$FEEDS"
+echo "src-link ra80v2 $LOCAL_FEED" >> "$FEEDS"
 grep '^src-link ra80v2 ' "$FEEDS"
 
-( cd "$OW" && ./scripts/feeds update -a >/dev/null && ./scripts/feeds install -a >/dev/null )
+( cd "$OW" && ./scripts/feeds update -a && ./scripts/feeds install -a )
 echo "feeds updated and installed"
 
 # ---------------------------------------------------------------- 5. feed package patches
@@ -216,14 +234,17 @@ fi
 # ---------------------------------------------------------------- 6. rootfs overlay
 say "Installing the rootfs overlay"
 mkdir -p "$OW/files"
-cp -a "$HERE/files/." "$OW/files/"
+cp -r "$HERE/files/." "$OW/files/"
 if [ -f "$OW/files/usr/lib/lua/luci/i18n/pzl8.zh-cn.lmo" ] && [ ! -f "$OW/files/usr/lib/lua/luci/i18n/ra80v2.zh-cn.lmo" ]; then
     mv "$OW/files/usr/lib/lua/luci/i18n/pzl8.zh-cn.lmo" "$OW/files/usr/lib/lua/luci/i18n/ra80v2.zh-cn.lmo"
 fi
 find "$OW/files" -name '*pzl8*' -delete 2>/dev/null || true
 rm -f "$OW/files/etc/init.d/ra80v2-diag-log" "$OW/files/lib/preinit/95_ra80v2_diag_dump" 2>/dev/null || true
+find "$OW/files" -type d -exec chmod 755 {} +
+find "$OW/files" -type f -exec chmod 644 {} +
 find "$OW/files" -type f | sed "s|$OW/|  |"
 chmod +x "$OW"/files/etc/init.d/* 2>/dev/null || true
+chmod +x "$OW"/files/etc/uci-defaults/* 2>/dev/null || true
 chmod +x "$OW"/files/usr/libexec/rpcd/* 2>/dev/null || true
 
 # ---------------------------------------------------------------- 7. config
@@ -231,10 +252,10 @@ if [ -f "$OW/.config" ] && [ "${RESEED:-0}" != 1 ]; then
     say "Keeping the existing .config  (RESEED=1 to replace it with the seed)"
 else
     say "Seeding .config"
-    cp "$HERE/config/xiaomi_ra80v2.config" "$OW/.config"
+    install -m 644 "$HERE/config/xiaomi_ra80v2.config" "$OW/.config"
 fi
 
-( cd "$OW" && make defconfig >/dev/null )
+( cd "$OW" && make defconfig </dev/null )
 grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET|PROFILE)' "$OW/.config" || true
 
 missing=0

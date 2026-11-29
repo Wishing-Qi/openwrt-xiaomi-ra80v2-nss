@@ -77,23 +77,6 @@ jobs:
           path: openwrt
           fetch-depth: 0
 
-      - name: Restore ccache and dl cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            openwrt/.ccache
-            openwrt/dl
-          key: ccache-dl-${{ env.OPENWRT_REF }}-${{ github.run_id }}
-          restore-keys: |
-            ccache-dl-${{ env.OPENWRT_REF }}-
-
-      - name: Initialize ccache limits and reset stats
-        run: |
-          mkdir -p "$CCACHE_DIR"
-          ccache -M 2G
-          ccache -z
-          ccache -s
-
       - name: Prepare the tree
         run: |
           bash ra80v2-nss/scripts/setup.sh "$GITHUB_WORKSPACE/openwrt"
@@ -229,61 +212,20 @@ jobs:
           done
           [ "$missing" = 0 ] || { echo "config seed did not survive defconfig"; exit 1; }
 
+      - name: Cache OpenWrt toolchain and ccache
+        uses: stupidloud/cachewrtbuild@main
+        with:
+          ccache: 'true'
+          toolchain: 'true'
+          skip: 'true'
+          prefix: ${{ github.workspace }}/openwrt
+          mixkey: ${{ env.OPENWRT_REF }}-qualcommax-ipq50xx
+
       - name: Download sources
         run: |
           cd openwrt
           make download -j8 V=s 2>&1 | grep -iE '^(Downloading|ERROR|.*failed)' || true
           find dl -size -1024c -type f -print -delete || true
-
-      - name: Restore prebuilt OpenWrt host tools and toolchain
-        id: cache-toolchain
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            openwrt/staging_dir/host
-            openwrt/staging_dir/toolchain-*
-            openwrt/staging_dir/target-*
-            openwrt/build_dir/host
-            openwrt/build_dir/toolchain-*
-          key: toolchain-${{ env.OPENWRT_REF }}-qualcommax-ipq50xx-v4
-
-      - name: Build or reuse host tools and toolchain
-        run: |
-          cd openwrt
-          if [ "${{ steps.cache-toolchain.outputs.cache-hit }}" = "true" ]; then
-            echo "Restored prebuilt tools & toolchain from cache, ordering stamp mtimes..."
-            find build_dir/host build_dir/toolchain-* -name '.prepared*' -exec touch {} + 2>/dev/null || true
-            sleep 1
-            find build_dir/host build_dir/toolchain-* -name '.configured*' -exec touch {} + 2>/dev/null || true
-            sleep 1
-            find build_dir/host build_dir/toolchain-* -name '.built*' -exec touch {} + 2>/dev/null || true
-            sleep 1
-            find staging_dir/host/stamp staging_dir/toolchain-*/stamp staging_dir/target-*/stamp \
-                 build_dir/host build_dir/toolchain-* \
-                 \( -name '.installed*' -o -type f \) -exec touch {} + 2>/dev/null || true
-            if [ ! -x staging_dir/host/bin/ccache_cc ]; then
-              echo "Installing OpenWrt ccache wrapper scripts into restored staging_dir..."
-              make tools/ccache/clean tools/ccache/compile V=s
-            fi
-          else
-            echo "Building host tools and cross-toolchain..."
-            make -j$(nproc) tools/install toolchain/install
-            # Strip large intermediate source trees inside build_dir/host and build_dir/toolchain-*
-            # while keeping all OpenWrt top-level dot-stamps (.prepared*, .configured*, .built*, .installed*)
-            find build_dir/host build_dir/toolchain-* -mindepth 2 -maxdepth 2 ! -name '.*' -exec rm -rf {} + 2>/dev/null || true
-          fi
-
-      - name: Save prebuilt OpenWrt host tools and toolchain
-        if: success() && steps.cache-toolchain.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            openwrt/staging_dir/host
-            openwrt/staging_dir/toolchain-*
-            openwrt/staging_dir/target-*
-            openwrt/build_dir/host
-            openwrt/build_dir/toolchain-*
-          key: toolchain-${{ env.OPENWRT_REF }}-qualcommax-ipq50xx-v4
 
       - name: Build target firmware
         id: build
@@ -293,16 +235,6 @@ jobs:
             echo "::warning::parallel build failed, retrying single-threaded for a readable log"
             make -j1 V=s
           }
-          ccache -s || true
-
-      - name: Save ccache and dl cache
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            openwrt/.ccache
-            openwrt/dl
-          key: ccache-dl-${{ env.OPENWRT_REF }}-${{ github.run_id }}
 
       - name: Show ccache hit statistics
         if: always()

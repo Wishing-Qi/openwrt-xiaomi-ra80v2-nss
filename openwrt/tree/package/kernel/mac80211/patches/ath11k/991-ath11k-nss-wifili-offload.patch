@@ -907,7 +907,7 @@ Diagnostic aid for bring-up, not for shipping as-is.
 +#endif /* ATH11K_NSS_EXPORT_H */
 --- /dev/null
 +++ b/drivers/net/wireless/ath/ath11k/nss_export.c
-@@ -0,0 +1,1290 @@
+@@ -0,0 +1,1308 @@
 +// SPDX-License-Identifier: BSD-3-Clause-Clear
 +/*
 + * Read-only export of ath11k's data-path ring layout for the NSS wifili probe,
@@ -1935,7 +1935,25 @@ Diagnostic aid for bring-up, not for shipping as-is.
 +		 */
 +		if (ieee80211_is_nullfunc(hdr->frame_control) ||
 +		    ieee80211_is_qos_nullfunc(hdr->frame_control)) {
-+			dev_kfree_skb_any(skb);
++			struct ieee80211_tx_info *info = IEEE80211_SKB_CB(skb);
++			struct ath11k_peer *peer;
++			bool alive = false;
++
++			spin_lock_bh(&ab->base_lock);
++			peer = ath11k_peer_find(ab, arvif->vdev_id, hdr->addr1);
++			if (peer && peer->nss.authorized) {
++				peer->nss.last_rx = jiffies;
++				alive = true;
++			}
++			spin_unlock_bh(&ab->base_lock);
++
++			if (alive) {
++				ieee80211_tx_info_clear_status(info);
++				info->flags |= IEEE80211_TX_STAT_ACK;
++				ieee80211_tx_status_irqsafe(arvif->ar->hw, skb);
++			} else {
++				dev_kfree_skb_any(skb);
++			}
 +			return 0;
 +		}
 +
@@ -2200,7 +2218,7 @@ Diagnostic aid for bring-up, not for shipping as-is.
 +EXPORT_SYMBOL(ath11k_nss_dp_htt_refill_setup);
 --- /dev/null
 +++ b/drivers/net/wireless/ath/ath11k/nss.h
-@@ -0,0 +1,259 @@
+@@ -0,0 +1,260 @@
 +/* SPDX-License-Identifier: BSD-3-Clause-Clear */
 +/*
 + * The NSS wifili offload, inside the driver.
@@ -2299,6 +2317,7 @@ Diagnostic aid for bring-up, not for shipping as-is.
 +	 * would have derived it from never reach it.
 +	 */
 +	struct rate_info rxrate;
++	unsigned long last_rx;
 +};
 +
 +/*
@@ -2462,7 +2481,7 @@ Diagnostic aid for bring-up, not for shipping as-is.
 +#endif /* ATH11K_NSS_H */
 --- /dev/null
 +++ b/drivers/net/wireless/ath/ath11k/nss.c
-@@ -0,0 +1,2286 @@
+@@ -0,0 +1,2299 @@
 +// SPDX-License-Identifier: BSD-3-Clause-Clear
 +/*
 + * NSS wifili offload for ath11k.  See nss.h for why this is here.
@@ -2841,6 +2860,7 @@ Diagnostic aid for bring-up, not for shipping as-is.
 +			peer->nss.tx_retries_alt += p->retry.tx_retry_count;
 +			peer->nss.rx_dropped += p->rx.err.mic_err +
 +					        p->rx.err.decrypt_err;
++			peer->nss.last_rx = jiffies;
 +		}
 +
 +		/* each peer's traffic belongs to its own interface */
@@ -2875,6 +2895,7 @@ Diagnostic aid for bring-up, not for shipping as-is.
 +{
 +	struct ath11k_base *ab = ar->ab;
 +	struct rate_info rxrate = {};
++	unsigned long last_rx;
 +	struct ath11k_peer *peer;
 +
 +	if (!ab->nss.enabled)
@@ -2895,6 +2916,7 @@ Diagnostic aid for bring-up, not for shipping as-is.
 +	sinfo->tx_failed  = peer->nss.tx_failed ? : peer->nss.tx_failed_alt;
 +	sinfo->tx_retries = peer->nss.tx_retries ? : peer->nss.tx_retries_alt;
 +	rxrate = peer->nss.rxrate;
++	last_rx = peer->nss.last_rx;
 +
 +	spin_unlock_bh(&ab->base_lock);
 +
@@ -2904,6 +2926,11 @@ Diagnostic aid for bring-up, not for shipping as-is.
 +			 BIT_ULL(NL80211_STA_INFO_RX_BYTES64) |
 +			 BIT_ULL(NL80211_STA_INFO_TX_FAILED) |
 +			 BIT_ULL(NL80211_STA_INFO_TX_RETRIES);
++
++	if (last_rx) {
++		sinfo->inactive_time = jiffies_to_msecs(jiffies - last_rx);
++		sinfo->filled |= BIT_ULL(NL80211_STA_INFO_INACTIVE_TIME);
++	}
 +
 +	if (rxrate.legacy || rxrate.nss) {
 +		sinfo->rxrate = rxrate;
@@ -2958,6 +2985,8 @@ Diagnostic aid for bring-up, not for shipping as-is.
 +
 +	if (!ab->nss.enabled || !peer->nss.created)
 +		return;
++
++	peer->nss.last_rx = jiffies;
 +
 +	/*
 +	 * The vendor skips anything that is not a data frame.  This firmware
@@ -3851,6 +3880,7 @@ Diagnostic aid for bring-up, not for shipping as-is.
 +
 +	peer->nss.created = true;
 +	peer->nss.authorized = false;
++	peer->nss.last_rx = jiffies;
 +
 +	ath11k_info(ab, "nss: peer %pM id %d vdev %d ast_hash %u hw_ast %u\n",
 +		    peer->addr, peer->peer_id, peer->vdev_id,
@@ -4011,8 +4041,10 @@ Diagnostic aid for bring-up, not for shipping as-is.
 +	if (!peer || !peer->nss.created || peer->nss.authorized)
 +		return;
 +
-+	if (!ath11k_nss_peer_auth(ab, peer, true))
++	if (!ath11k_nss_peer_auth(ab, peer, true)) {
 +		peer->nss.authorized = true;
++		peer->nss.last_rx = jiffies;
++	}
 +}
 +
 +/*

@@ -29,14 +29,20 @@ log_msg() {
 cpus_to_bitmask() {
 
   local bitmask=0
+  local ncpu=$(grep -c '^processor' /proc/cpuinfo 2>/dev/null)
+  [ -z "$ncpu" ] || [ "$ncpu" -lt 1 ] && ncpu=2
   # shellcheck disable=2048
   for range in ${*//,/ }; do
     start="${range%-*}"
     end="${range#*-}"
-    if [ -z "$end" ]; then
-      bitmask="$((bitmask | 1 << start))"
+    if [ -z "$end" ] || [ "$start" = "$end" ]; then
+      bitmask="$((bitmask | 1 << (start % ncpu)))"
     else
-      bitmask="$((bitmask | (2 ** (end - start + 1) - 1) << start))"
+      local c="$start"
+      while [ "$c" -le "$end" ]; do
+        bitmask="$((bitmask | 1 << (c % ncpu)))"
+        c=$((c + 1))
+      done
     fi
   done
   printf '%x' $bitmask
@@ -119,9 +125,10 @@ enable_rps() {
 
   # TCL Completion, REO Dest, ERR, Exception and h2rxdma
   # are offloaded, so balance remaining IRQs accordingly.
-  # PPDU IRQ : pin to 2nd and 3rd core
-  set_affinity 'ppdu-end-interrupts-mac1'   2 1
-  set_affinity 'ppdu-end-interrupts-mac2'   3 1
+  # PPDU IRQ : pin both radios' ppdu-end-interrupts-mac1 to CPU 1 on dual-core IPQ50xx
+  set_affinity 'ppdu-end-interrupts-mac1'   1 1
+  set_affinity 'ppdu-end-interrupts-mac1'   1 2
+  set_affinity 'ppdu-end-interrupts-mac2'   1 1
   set_affinity 'ppdu-end-interrupts-mac3'   1 1
 
   set_affinity 'ath10k_pci'               2,3 1
