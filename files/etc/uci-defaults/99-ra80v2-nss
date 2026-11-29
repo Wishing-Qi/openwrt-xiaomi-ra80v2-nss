@@ -2,7 +2,15 @@
 uci -q set system.@system[0].hostname='Xiaomi-AX3000'
 uci -q set system.@system[0].zram_size_mb='86'
 uci -q set system.@system[0].zram_comp_algo='zstd'
+uci -q set system.@system[0].log_size='128'
 uci -q commit system
+
+# Enable adaptive LCP echo (lcp-echo-adaptive) and 5s*5 keepalive for PPPoE WAN
+if uci -q get network.wan >/dev/null; then
+	uci -q set network.wan.noreceive='1'
+	[ -n "$(uci -q get network.wan.keepalive)" ] || uci -q set network.wan.keepalive='5 5'
+	uci -q commit network
+fi
 
 # Switch default OpenWrt package feeds to USTC domestic mirror
 if [ -f /etc/apk/repositories.d/distfeeds.list ]; then

@@ -23,7 +23,7 @@ Signed-off-by: ra80v2-nss
  	struct completion bss_survey_done;
  
  	struct work_struct regd_update_work;
-@@ -1392,4 +1396,46 @@ void ath11k_nss_dp_ready(struct ath11k_base *ab);
+@@ -1392,4 +1396,49 @@ void ath11k_nss_dp_ready(struct ath11k_base *ab);
  void ath11k_nss_vif_event(struct ath11k *ar, struct ieee80211_vif *vif,
  			  bool add);
  
@@ -31,7 +31,7 @@ Signed-off-by: ra80v2-nss
 +
 +static inline int ath11k_nfcal_bss_chan_info_type(struct ath11k *ar)
 +{
-+	if (ar->chan_tx_pwr > 0 &&
++	if (ar->rx_channel &&
 +	    time_after(jiffies, ar->nfcal_last_update + 10 * HZ)) {
 +		ar->nfcal_last_update = jiffies;
 +		ath11k_wmi_pdev_get_nfcal_power(ar);
@@ -41,9 +41,10 @@ Signed-off-by: ra80v2-nss
 +#define WMI_BSS_CHAN_INFO_READ_CLEAR ath11k_nfcal_bss_chan_info_type(ar)
 +
 +static inline u32 ath11k_nfcal_survey_in_use(struct ath11k *ar,
-+					     struct survey_info *survey)
++					     struct survey_info *survey,
++					     struct survey_info *ar_survey)
 +{
-+	if (ar->chan_tx_pwr > 0 &&
++	if (ar->rx_channel &&
 +	    time_after(jiffies, ar->nfcal_last_update + 10 * HZ)) {
 +		ar->nfcal_last_update = jiffies;
 +		ath11k_wmi_pdev_get_nfcal_power(ar);
@@ -62,12 +63,14 @@ Signed-off-by: ra80v2-nss
 +			}
 +		}
 +		survey->noise = (s8)ar->nfcal_power[best];
++		ar_survey->noise = survey->noise;
++		ar_survey->filled |= SURVEY_INFO_NOISE_DBM;
 +		return (1 << 1) | SURVEY_INFO_NOISE_DBM;
 +	}
 +	return (1 << 1);
 +}
 +#undef SURVEY_INFO_IN_USE
-+#define SURVEY_INFO_IN_USE ath11k_nfcal_survey_in_use(ar, survey)
++#define SURVEY_INFO_IN_USE ath11k_nfcal_survey_in_use(ar, survey, ar_survey)
 +
  #endif /* _CORE_H_ */
 --- a/drivers/net/wireless/ath/ath11k/wmi.c
@@ -279,7 +282,7 @@ Signed-off-by: ra80v2-nss
  	unsigned long timeout, time_left;
  	int ret;
  
-+	if (ar->chan_tx_pwr > 0 && time_after(jiffies, ar->nfcal_last_update + 10 * HZ)) {
++	if (ar->rx_channel && time_after(jiffies, ar->nfcal_last_update + 10 * HZ)) {
 +		ar->nfcal_last_update = jiffies;
 +		ath11k_wmi_pdev_get_nfcal_power(ar);
 +	}

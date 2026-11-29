@@ -27,8 +27,13 @@ env:
   OPENWRT_REF: ${{ github.event.inputs.openwrt_ref || 'v25.12.5' }}
   TZ: Asia/Shanghai
   CCACHE_DIR: ${{ github.workspace }}/openwrt/.ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}/openwrt
   CCACHE_MAXSIZE: 2G
-  CCACHE_COMPRESS: 1
+  CCACHE_COMPRESS: "1"
+  CCACHE_COMPILERCHECK: "none"
+  CCACHE_SLOPPINESS: "file_macro,time_macros,include_file_mtime,include_file_ctime,pch_defines,modules"
+  CCACHE_CPP2: "1"
+  CCACHE_NOHASHDIR: "1"
 
 concurrency:
   group: build-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
@@ -40,7 +45,6 @@ jobs:
 
     permissions:
       contents: write
-      actions: write
 
     steps:
       - name: Checkout this project
@@ -85,11 +89,8 @@ jobs:
 
       - name: Initialize ccache limits and reset stats
         run: |
+          mkdir -p "$CCACHE_DIR"
           ccache -M 2G
-          ccache -o compression=true
-          ccache -o base_dir="$GITHUB_WORKSPACE/openwrt"
-          ccache -o compiler_check=content
-          ccache -o sloppiness=file_macro,time_macros,include_file_mtime,include_file_ctime
           ccache -z
           ccache -s
 
@@ -234,9 +235,10 @@ jobs:
           path: |
             openwrt/staging_dir/host
             openwrt/staging_dir/toolchain-*
+            openwrt/staging_dir/target-*
             openwrt/build_dir/host
             openwrt/build_dir/toolchain-*
-          key: toolchain-${{ env.OPENWRT_REF }}-qualcommax-ipq50xx-v3
+          key: toolchain-${{ env.OPENWRT_REF }}-qualcommax-ipq50xx-v4
 
       - name: Build or reuse host tools and toolchain
         run: |
@@ -249,9 +251,9 @@ jobs:
             sleep 1
             find build_dir/host build_dir/toolchain-* -name '.built*' -exec touch {} + 2>/dev/null || true
             sleep 1
-            find staging_dir/host staging_dir/toolchain-* build_dir/host build_dir/toolchain-* \
-              \( -name '.installed*' -o -path '*/stamp/*' -o -name '.*_installed*' -o -name '.*_compile*' \) \
-              -exec touch {} + 2>/dev/null || true
+            find staging_dir/host/stamp staging_dir/toolchain-*/stamp staging_dir/target-*/stamp \
+                 build_dir/host build_dir/toolchain-* \
+                 \( -name '.installed*' -o -type f \) -exec touch {} + 2>/dev/null || true
             if [ ! -x staging_dir/host/bin/ccache_cc ]; then
               echo "Installing OpenWrt ccache wrapper scripts into restored staging_dir..."
               make tools/ccache/clean tools/ccache/compile V=s
@@ -271,9 +273,10 @@ jobs:
           path: |
             openwrt/staging_dir/host
             openwrt/staging_dir/toolchain-*
+            openwrt/staging_dir/target-*
             openwrt/build_dir/host
             openwrt/build_dir/toolchain-*
-          key: toolchain-${{ env.OPENWRT_REF }}-qualcommax-ipq50xx-v3
+          key: toolchain-${{ env.OPENWRT_REF }}-qualcommax-ipq50xx-v4
 
       - name: Build target firmware
         id: build
@@ -297,18 +300,6 @@ jobs:
       - name: Show ccache hit statistics
         if: always()
         run: ccache -s || true
-
-      - name: Prune old caches to stay well under 10GB limit
-        if: always()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          CUR_KEY="ccache-dl-${OPENWRT_REF}-${GITHUB_RUN_ID}"
-          TC_KEY="toolchain-${OPENWRT_REF}-qualcommax-ipq50xx-v3"
-          gh cache list --limit 100 --json id,key --jq ".[] | select(.key != \"$CUR_KEY\" and .key != \"$TC_KEY\") | .id" |
-            while read -r cid; do
-              [ -n "$cid" ] && gh cache delete "$cid" || true
-            done
 
       - name: Collect build metadata
         if: success()

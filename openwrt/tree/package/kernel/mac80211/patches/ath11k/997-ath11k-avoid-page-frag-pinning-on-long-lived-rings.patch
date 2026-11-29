@@ -22,9 +22,9 @@ Signed-off-by: ra80v2-nss
 ---
 --- a/drivers/net/wireless/ath/ath11k/core.h
 +++ b/drivers/net/wireless/ath/ath11k/core.h
-@@ -1438,4 +1438,18 @@ static inline u32 ath11k_nfcal_survey_in_use(struct ath11k *ar,
+@@ -1441,4 +1441,18 @@ static inline u32 ath11k_nfcal_survey_in_use(struct ath11k *ar,
  #undef SURVEY_INFO_IN_USE
- #define SURVEY_INFO_IN_USE ath11k_nfcal_survey_in_use(ar, survey)
+ #define SURVEY_INFO_IN_USE ath11k_nfcal_survey_in_use(ar, survey, ar_survey)
  
 +#include <linux/skbuff.h>
 +
