@@ -142,7 +142,7 @@ sysupgrade -n openwrt-qualcommax-ipq50xx-xiaomi_ax3000-v2-squashfs-sysupgrade.bi
 - **YT9215 Option B 驱动 (`yt9215-ra80v2`)**：无 DSA 标签开销、双 GMAC 独立通道、硬件端口隔离
 - **Fullcone NAT（全锥形 NAT）**：CI 构建默认集成 [openwrt-sonic-fullcone](https://github.com/mufeng05/openwrt-sonic-fullcone)，在「网络 → 防火墙 → 常规设置」及 `wan` 区域中勾选即可开启，开启后同样受 NSS 硬件加速
 - **LuCI 硬件状态面板**：在「状态 → 概览」页面实时展示处理器频率、CPU 温度、Wi-Fi 射频温度、**NSS 核心负载**、**NSS 加速连接数**以及 WAN/LAN 硬件端口实时吞吐量
-- **Argon 主题**：CI 构建默认内置 `luci-theme-argon`
+- **Vantage 主题与常用插件**：CI 构建默认内置 `luci-theme-vantage`、`luci-app-vantage`、`smartdns` (`luci-app-smartdns`)、`luci-app-upnp`、`luci-app-ttyd`、`luci-app-cpufreq`、`luci-app-autoreboot`、`luci-app-ramfree`
 
 ### 常用调试命令
 

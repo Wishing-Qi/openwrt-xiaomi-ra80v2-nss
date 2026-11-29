@@ -179,6 +179,9 @@ jobs:
           CONFIG_PACKAGE_luci-i18n-autoreboot-zh-cn=y
           CONFIG_PACKAGE_luci-app-ramfree=y
           CONFIG_PACKAGE_luci-i18n-ramfree-zh-cn=y
+          CONFIG_PACKAGE_smartdns=y
+          CONFIG_PACKAGE_luci-app-smartdns=y
+          CONFIG_PACKAGE_luci-i18n-smartdns-zh-cn=y
           CONFIG_DEVEL=y
           CONFIG_CCACHE=y
           EOF
@@ -212,7 +215,9 @@ jobs:
             CONFIG_PACKAGE_luci-app-ttyd \
             CONFIG_PACKAGE_luci-app-cpufreq \
             CONFIG_PACKAGE_luci-app-autoreboot \
-            CONFIG_PACKAGE_luci-app-ramfree
+            CONFIG_PACKAGE_luci-app-ramfree \
+            CONFIG_PACKAGE_smartdns \
+            CONFIG_PACKAGE_luci-app-smartdns
           do
             if grep -q "^${sym}=y" .config; then
               echo "  ok   $sym"
