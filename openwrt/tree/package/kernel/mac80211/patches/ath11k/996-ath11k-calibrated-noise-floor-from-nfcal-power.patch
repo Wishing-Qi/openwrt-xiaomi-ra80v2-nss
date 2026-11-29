@@ -240,7 +240,7 @@ Signed-off-by: ra80v2-nss
 +		if (!freq || (u32)i * 2 >= tb->num_power)
 +			continue;
 +		power = tb->nf_cal_power[i * 2];
-+		if (!power)
++		if (power <= -105 || power >= 0)
 +			continue;
 +		ar->nfcal_freq[count] = freq;
 +		ar->nfcal_power[count] = power;
