@@ -86,15 +86,8 @@ if [ -f "$SSDK_MK" ] && ! grep -q 'AutoLoad,30,qca-ssdk,1' "$SSDK_MK"; then
     sed -i 's/AutoLoad,30,qca-ssdk)/AutoLoad,30,qca-ssdk,1)/' "$SSDK_MK"
 fi
 
-# Ensure kmod-zram in package/kernel/linux/modules/other.mk enables LZO/LZO-RLE, LZ4 and ZSTD
-# backends when kmod-lib-lzo, kmod-lib-lz4 and kmod-lib-zstd are selected in .config
-OTHER_MK="$OW/package/kernel/linux/modules/other.mk"
-if [ -f "$OTHER_MK" ] && ! grep -q 'CONFIG_ZRAM_BACKEND_ZSTD=y' "$OTHER_MK"; then
-    sed -i '/CONFIG_ZSMALLOC_STAT=n/a \
-\tCONFIG_ZRAM_BACKEND_LZO=y \\\
-\tCONFIG_ZRAM_BACKEND_LZ4=y \\\
-\tCONFIG_ZRAM_BACKEND_ZSTD=y \\' "$OTHER_MK"
-fi
+# Restore upstream package/kernel/linux/modules/other.mk in case an older setup.sh modified it
+git -C "$OW" checkout -- package/kernel/linux/modules/other.mk 2>/dev/null || true
 
 CAL_SH="$OW/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata"
 if ! grep -q 'xiaomi,ax3000-v2)' "$CAL_SH"; then
