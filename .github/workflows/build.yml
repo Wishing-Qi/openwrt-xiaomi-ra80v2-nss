@@ -182,6 +182,8 @@ jobs:
           CONFIG_PACKAGE_smartdns=y
           CONFIG_PACKAGE_luci-app-smartdns=y
           CONFIG_PACKAGE_luci-i18n-smartdns-zh-cn=y
+          CONFIG_ZRAM_BACKEND_ZSTD=y
+          CONFIG_ZRAM_DEF_COMP_ZSTD=y
           CONFIG_DEVEL=y
           CONFIG_CCACHE=y
           EOF
