@@ -2481,7 +2481,7 @@ Diagnostic aid for bring-up, not for shipping as-is.
 +#endif /* ATH11K_NSS_H */
 --- /dev/null
 +++ b/drivers/net/wireless/ath/ath11k/nss.c
-@@ -0,0 +1,2299 @@
+@@ -0,0 +1,2291 @@
 +// SPDX-License-Identifier: BSD-3-Clause-Clear
 +/*
 + * NSS wifili offload for ath11k.  See nss.h for why this is here.
@@ -3557,14 +3557,6 @@ Diagnostic aid for bring-up, not for shipping as-is.
 +		   r, p->lmac_id, p->target_pdev_id,
 +		   ATH11K_NSS_RX_SW_DESC_NUM, nss->scheme_id);
 +
-+	/*
-+	 * NSS.FW.12.2-156-MP.R answers this one with error 99 on both radios
-+	 * at every boot - it has no sojourn statistics to turn off.  The
-+	 * message is the vendor's and is left in for a later firmware; the
-+	 * two warnings it costs are the only sign of it.
-+	 */
-+	ath11k_nss_stats_cfg(ab, NSS_WIFILI_SOJOURN_STATS_MSG,
-+			     ATH11K_NSS_STATS_DISABLE);
 +	ath11k_nss_stats_cfg(ab, NSS_WIFILI_STATS_CFG_MSG,
 +			     ATH11K_NSS_STATS_ENABLE);
 +

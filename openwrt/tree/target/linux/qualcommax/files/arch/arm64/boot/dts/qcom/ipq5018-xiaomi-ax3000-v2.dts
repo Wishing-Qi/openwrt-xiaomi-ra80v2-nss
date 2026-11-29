@@ -26,7 +26,7 @@
 	};
 
 	chosen {
-		bootargs-append = " console=ttyMSM0,115200n8 ubi.mtd=rootfs root=/dev/ubiblock0_0 coherent_pool=1M";
+		bootargs-append = " console=ttyMSM0,115200n8 root=/dev/ubiblock0_0 coherent_pool=1M";
 		stdout-path = "serial0:115200n8";
 	};
 
@@ -266,6 +266,7 @@
 			};
 
 			partition@2880000 {
+				compatible = "linux,ubi";
 				label = "rootfs";
 				reg = <0x2880000 0x5780000>;
 			};

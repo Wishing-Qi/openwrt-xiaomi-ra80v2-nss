@@ -23,12 +23,18 @@
  }
 --- a/src/adpt/mp/adpt_mp_portctrl.c
 +++ b/src/adpt/mp/adpt_mp_portctrl.c
-@@ -995,6 +995,9 @@ _adpt_mp_port_phy_status_get(a_uint32_t
+@@ -995,6 +995,15 @@ _adpt_mp_port_phy_status_get(a_uint32_t
  	ADPT_DEV_ID_CHECK(dev_id);
  	ADPT_NULL_POINT_CHECK(phy_status);
  
-+	if (hsl_port_feature_get(dev_id, port_id, PHY_F_FORCE))
-+		return hsl_port_phy_status_get(dev_id, port_id, phy_status);
++	if (hsl_port_feature_get(dev_id, port_id, PHY_F_FORCE)) {
++		phy_status->link_status = PORT_LINK_UP;
++		phy_status->speed = hsl_port_force_speed_get(dev_id, port_id);
++		phy_status->duplex = hsl_port_force_duplex_get(dev_id, port_id);
++		phy_status->tx_flowctrl = A_TRUE;
++		phy_status->rx_flowctrl = A_TRUE;
++		return SW_OK;
++	}
 +
  	rv = hsl_port_phydev_get_status(dev_id, port_id, phy_status);
  
