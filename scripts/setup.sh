@@ -33,6 +33,11 @@ else
     git -C "$OW" apply --verbose "$PATCH"
 fi
 
+MAC80211_MK="$OW/package/kernel/mac80211/Makefile"
+if [ -f "$MAC80211_MK" ] && ! grep -q 'NSS_FIRMWARE_VERSION_12_5' "$MAC80211_MK"; then
+    sed -i 's|^NSS_CFLAGS:=-I\$(STAGING_DIR)/usr/include/qca-nss-drv$|NSS_CFLAGS:=-I$(STAGING_DIR)/usr/include/qca-nss-drv $(if $(CONFIG_NSS_FIRMWARE_VERSION_12_5),-DNSS_FIRMWARE_VERSION_12_5)|' "$MAC80211_MK"
+fi
+
 # ---------------------------------------------------------------- 2b. Xiaomi AX3000 v2 (RA80 v2) target integration
 say "Integrating Xiaomi AX3000 v2 (RA80 v2) target & base-files"
 

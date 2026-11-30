@@ -15,13 +15,14 @@ diff --git a/package/kernel/mac80211/Makefile b/package/kernel/mac80211/Makefile
 index aec88b692b..5296d88b63 100644
 --- a/package/kernel/mac80211/Makefile
 +++ b/package/kernel/mac80211/Makefile
-@@ -282,9 +282,13 @@ ifeq ($(BUILD_VARIANT),smallbuffers)
+@@ -282,9 +282,14 @@ ifeq ($(BUILD_VARIANT),smallbuffers)
  	C_DEFINES+= -DCONFIG_ATH10K_SMALLBUFFERS
  endif
  
 +# ath11k's NSS offload calls into qca-nss-drv, which stages its headers to
 +# $(STAGING_DIR)/usr/include/qca-nss-drv from its own Build/InstallDev.
-+NSS_CFLAGS:=-I$(STAGING_DIR)/usr/include/qca-nss-drv
++NSS_CFLAGS:=-I$(STAGING_DIR)/usr/include/qca-nss-drv \
++	$(if $(CONFIG_NSS_FIRMWARE_VERSION_12_5),-DNSS_FIRMWARE_VERSION_12_5)
 +
  MAKE_OPTS:= \
  	$(subst -C $(LINUX_DIR),-C "$(PKG_BUILD_DIR)",$(KERNEL_MAKEOPTS)) \

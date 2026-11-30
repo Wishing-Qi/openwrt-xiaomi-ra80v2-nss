@@ -2481,7 +2481,7 @@ Diagnostic aid for bring-up, not for shipping as-is.
 +#endif /* ATH11K_NSS_H */
 --- /dev/null
 +++ b/drivers/net/wireless/ath/ath11k/nss.c
-@@ -0,0 +1,2291 @@
+@@ -0,0 +1,2316 @@
 +// SPDX-License-Identifier: BSD-3-Clause-Clear
 +/*
 + * NSS wifili offload for ath11k.  See nss.h for why this is here.
@@ -2820,7 +2820,7 @@ Diagnostic aid for bring-up, not for shipping as-is.
 +{
 +	struct pcpu_sw_netstats *tstats;
 +	u64 tx_pkts, tx_bytes, rx_pkts, rx_bytes;
-+	struct net_device *ndev;
++	struct net_device *ndev, *br_dev;
 +	u32 i;
 +
 +	spin_lock_bh(&ab->base_lock);
@@ -2838,11 +2838,23 @@ Diagnostic aid for bring-up, not for shipping as-is.
 +			   p->tx.tx_bcast_bytes;
 +		rx_pkts  = p->rx.rx_recvd;
 +		rx_bytes = p->rx.rx_recvd_bytes;
++#ifdef NSS_FIRMWARE_VERSION_12_5
++		if (!rx_pkts)
++			rx_pkts = (u64)p->rx.ucast_rcv_cnt +
++				  p->rx.mcast_rcv_cnt + p->rx.bcast_rcv_cnt;
++		if (!rx_bytes)
++			rx_bytes = (u64)p->rx.ucast_rcv_bytes +
++				   p->rx.mcast_rcv_bytes + p->rx.bcast_rcv_bytes;
++#endif
 +
 +		if (!tx_pkts && !rx_pkts)
 +			continue;
 +
-+		for (j = 0; j < NSS_WIFILI_TQM_RR_MAX; j++)
++		/*
++		 * Index 0 is HAL_WBM_TQM_REL_REASON_FRAME_ACKED (normal ACKed
++		 * transmission, not a drop).  Only reasons 1..6 are TQM drops.
++		 */
++		for (j = 1; j < NSS_WIFILI_TQM_RR_MAX; j++)
 +			tx_dropped += p->tx.dropped.drop_stats[j];
 +
 +		peer = ath11k_peer_find_by_id(ab, p->peer_id);
@@ -2875,6 +2887,19 @@ Diagnostic aid for bring-up, not for shipping as-is.
 +		u64_stats_add(&tstats->rx_packets, rx_pkts);
 +		u64_stats_add(&tstats->rx_bytes, rx_bytes);
 +		u64_stats_update_end(&tstats->syncp);
++
++		rcu_read_lock();
++		br_dev = netdev_master_upper_dev_get_rcu(ndev);
++		if (br_dev && br_dev->tstats) {
++			tstats = this_cpu_ptr(br_dev->tstats);
++			u64_stats_update_begin(&tstats->syncp);
++			u64_stats_add(&tstats->tx_packets, tx_pkts);
++			u64_stats_add(&tstats->tx_bytes, tx_bytes);
++			u64_stats_add(&tstats->rx_packets, rx_pkts);
++			u64_stats_add(&tstats->rx_bytes, rx_bytes);
++			u64_stats_update_end(&tstats->syncp);
++		}
++		rcu_read_unlock();
 +	}
 +
 +	spin_unlock_bh(&ab->base_lock);
