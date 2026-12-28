@@ -138,11 +138,17 @@ sysupgrade -n openwrt-qualcommax-ipq50xx-xiaomi_ax3000-v2-squashfs-sysupgrade.bi
 ## 已启用特性与调试接口
 
 ### 已启用特性
-- **NSS 双核 NPU 硬件卸载**：`qca-nss-drv` + `qca-nss-ecm` + `qca-nss-dp` + `ath11k` `nss-wifili`（有线 NAT / PPPoE / Bridge + 2.4G/5G 双频无线全卸载）
+- **NSS 硬件卸载全栈**：`qca-nss-drv` + `qca-nss-ecm` + `qca-nss-dp` + `ath11k` `nss-wifili`（有线 NAT / PPPoE / Bridge + 2.4G/5G 双频无线全卸载）
+- **NSS 硬件加速 SQM (QoS)**：内置 `luci-app-sqm` 与 `sqm-scripts-nss`（含专用 **`nss-pppoe-egress.qos`** 脚本）。为规避 IPQ5018 固件在 PPPoE + WAN IGS 路径下触发 `pppoe_short_packet_length` 回落 CPU 的问题，该脚本在上行 `eth0` 与下行 `br-lan` 各成员口（`eth1` / `phy0-ap0` / `phy1-ap0`）egress 侧独立挂接 NSS 硬件队列（`nsstbl` + `nssfq_codel`），在保持 100% PPPoE 硬件卸载的同时压低 Bufferbloat
+  - **PPPoE 推荐配置**（「网络 → SQM QoS」）：接口选 `eth0`，下载/上传填实测稳定速率的 90%–95%，队列规则选 `fq_codel`，队列脚本选 **`nss-pppoe-egress.qos`**，链路层适配选 `none`（纯 DHCP / 静态 WAN 亦可选 `nss-edma.qos`）
 - **YT9215 Option B 驱动 (`yt9215-ra80v2`)**：无 DSA 标签开销、双 GMAC 独立通道、硬件端口隔离
 - **Fullcone NAT（全锥形 NAT）**：CI 构建默认集成 [openwrt-sonic-fullcone](https://github.com/mufeng05/openwrt-sonic-fullcone)，在「网络 → 防火墙 → 常规设置」及 `wan` 区域中勾选即可开启，开启后同样受 NSS 硬件加速
-- **LuCI 硬件状态面板**：在「状态 → 概览」页面实时展示处理器频率、CPU 温度、Wi-Fi 射频温度、**NSS 核心负载**、**NSS 加速连接数**以及 WAN/LAN 硬件端口实时吞吐量
-- **Vantage 主题与常用插件**：CI 构建默认内置 `luci-theme-vantage`、`luci-app-vantage`、`smartdns` (`luci-app-smartdns`)、`luci-app-upnp`、`luci-app-ttyd`、`luci-app-cpufreq`、`luci-app-autoreboot`、`luci-app-ramfree`
+- **LuCI 硬件状态与交互优化**：
+  - 「状态 → 概览」实时展示处理器频率、CPU / Wi-Fi 射频温度、**NSS 核心负载**、**NSS 加速连接数**以及 WAN/LAN 硬件端口实时吞吐量
+  - 隐藏防火墙页面中与 NSS 冲突的「路由/NAT 卸载」卡片（保留 Fullcone NAT 开关）
+  - 无线「常规设置 → WMM Mode」下方新增独立 **U-APSD** 开关（默认开启，便于排查终端休眠或无线延迟抖动）
+  - ZRAM 压缩算法下拉菜单支持 `zstd` / `lz4` / `lzo` / `lzo-rle`
+- **Vantage 主题与常用插件**：CI 构建默认内置 `luci-theme-vantage`、`luci-app-vantage`、`luci-app-sqm`、`smartdns` (`luci-app-smartdns`)、`luci-app-upnp`、`luci-app-ttyd`、`luci-app-cpufreq`、`luci-app-autoreboot`、`luci-app-ramfree`
 
 ### 常用调试命令
 
@@ -164,6 +170,12 @@ sysupgrade -n openwrt-qualcommax-ipq50xx-xiaomi_ax3000-v2-squashfs-sysupgrade.bi
    cat /sys/kernel/debug/qca-nss-drv/stats/cpu_load_ubi
    cat /sys/kernel/debug/ecm/ecm_db/connection_count
    cat /sys/kernel/debug/ecm/ecm_nss_ipv4/accelerated_count
+   ```
+3. **验证 NSS 硬件 SQM 队列与 PPPoE 硬件卸载状态**：
+   ```sh
+   tc -s qdisc show dev eth0
+   tc -s qdisc show dev phy1-ap0
+   grep short_packet /sys/kernel/debug/qca-nss-drv/stats/pppoe
    ```
 
 ---
@@ -213,7 +225,7 @@ cd openwrt
 YT9215_REGISTERS.md  从原厂 1.0.34 提取的 YT9215 官方完整寄存器与位域速查表
 config/              OpenWrt .config 种子配置 (xiaomi_ra80v2.config)
 feed/                QSDK 14.0 / 12.5.5 NSS 软件包 (qca-nss-drv, qca-nss-ecm, qca-nss-clients,
-                     qca-mcs, nss-firmware, nss-wifili-probe, ipq-wifi-xiaomi_ax3000-v2)
+                     qca-mcs, nss-firmware, nss-wifili-probe, sqm-scripts-nss, ipq-wifi-xiaomi_ax3000-v2)
 files/               rootfs 覆盖层：nss-offload 启动脚本、LuCI 硬件状态面板、UCI 默认初始化脚本
 manifest/            锁定的高通 QSDK 14.0 源码版本
 openwrt/

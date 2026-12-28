@@ -139,10 +139,16 @@ sysupgrade -n openwrt-qualcommax-ipq50xx-xiaomi_ax3000-v2-squashfs-sysupgrade.bi
 
 ### Included Features
 - **Full NSS Offload Stack**: `qca-nss-drv` + `qca-nss-ecm` + `qca-nss-dp` + `ath11k` `nss-wifili` (wired NAT/PPPoE/bridge + 2.4G/5G Wi-Fi hardware offload)
+- **NSS Hardware-Accelerated SQM (QoS)**: bundles `luci-app-sqm` and `sqm-scripts-nss`, including the custom **`nss-pppoe-egress.qos`** script. To bypass the IPQ5018 firmware bug where PPPoE + WAN IGS triggers `pppoe_short_packet_length` and punts download frames to CPU, it shapes upload on `eth0` egress and download independently on each `br-lan` member port egress (`eth1`, `phy0-ap0`, `phy1-ap0`) using NSS `nsstbl` + `nssfq_codel`, keeping PPPoE 100% hardware-offloaded while curbing bufferbloat
+  - **Recommended PPPoE SQM setup** (Network → SQM QoS): Interface `eth0`, Download/Upload at ~90%–95% of measured line rate, Queue discipline `fq_codel`, Queue setup script **`nss-pppoe-egress.qos`**, Link layer adaptation `none` (DHCP/static WAN can also use `nss-edma.qos`)
 - **YT9215 Option B Driver (`yt9215-ra80v2`)**: zero DSA tag overhead, dual independent GMAC conduits, hardware port isolation
 - **Fullcone NAT**: integrated via [openwrt-sonic-fullcone](https://github.com/mufeng05/openwrt-sonic-fullcone) in CI builds (disabled by default; enable in Network → Firewall → General Settings and the `wan` zone, fully NSS-accelerated)
-- **LuCI Hardware Status Section**: displays CPU frequency, CPU/Wi-Fi temperatures, **NSS core load**, **accelerated connection count**, and live per-port WAN/LAN throughput on the Status → Overview page
-- **Vantage Theme & Bundled Apps**: `luci-theme-vantage`, `luci-app-vantage`, `smartdns` (`luci-app-smartdns`), `luci-app-upnp`, `luci-app-ttyd`, `luci-app-cpufreq`, `luci-app-autoreboot`, and `luci-app-ramfree` bundled in CI builds
+- **LuCI Hardware Status & UI Tweaks**:
+  - Status → Overview displays CPU frequency, CPU/Wi-Fi temperatures, **NSS core load**, **accelerated connection count**, and live per-port WAN/LAN throughput
+  - Hides the redundant Routing/NAT Offloading card in Firewall settings (NSS manages hardware offload; keeps Fullcone NAT options intact)
+  - Exposes an independent **U-APSD** toggle right below **WMM Mode** in Wireless → General Setup (enabled by default; disable if clients suffer Wi-Fi latency spikes or sleep issues)
+  - Supports `zstd`, `lz4`, `lzo`, and `lzo-rle` in the ZRAM compression dropdown
+- **Vantage Theme & Bundled Apps**: `luci-theme-vantage`, `luci-app-vantage`, `luci-app-sqm`, `smartdns` (`luci-app-smartdns`), `luci-app-upnp`, `luci-app-ttyd`, `luci-app-cpufreq`, `luci-app-autoreboot`, and `luci-app-ramfree` bundled in CI builds
 
 ### Diagnostic Commands
 
@@ -164,6 +170,12 @@ sysupgrade -n openwrt-qualcommax-ipq50xx-xiaomi_ax3000-v2-squashfs-sysupgrade.bi
    cat /sys/kernel/debug/qca-nss-drv/stats/cpu_load_ubi
    cat /sys/kernel/debug/ecm/ecm_db/connection_count
    cat /sys/kernel/debug/ecm/ecm_nss_ipv4/accelerated_count
+   ```
+3. **Verify NSS hardware SQM qdiscs and PPPoE offload status**:
+   ```sh
+   tc -s qdisc show dev eth0
+   tc -s qdisc show dev phy1-ap0
+   grep short_packet /sys/kernel/debug/qca-nss-drv/stats/pppoe
    ```
 
 ---
@@ -213,7 +225,7 @@ cd openwrt
 YT9215_REGISTERS.md  Complete official Motorcomm YT9215 register & bitfield reference
 config/              OpenWrt .config seed (xiaomi_ra80v2.config)
 feed/                QSDK 14.0 / 12.5.5 NSS packages (qca-nss-drv, qca-nss-ecm, qca-nss-clients,
-                     qca-mcs, nss-firmware, nss-wifili-probe, ipq-wifi-xiaomi_ax3000-v2)
+                     qca-mcs, nss-firmware, nss-wifili-probe, sqm-scripts-nss, ipq-wifi-xiaomi_ax3000-v2)
 files/               rootfs overlay: nss-offload init scripts, LuCI hardware status, uci-defaults
 manifest/            Pinned Qualcomm QSDK 14.0 source revisions
 openwrt/
