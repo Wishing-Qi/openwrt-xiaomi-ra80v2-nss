@@ -89,7 +89,7 @@ Instead, this build initializes the YT9215 switch via [`yt9215-ra80v2.c`](openwr
   - **LAN Conduit**: Rear LAN 1..3 (Ports 0..2: LAN 1 = Port 0, LAN 2 = Port 1, LAN 3 = Port 2) and SGMII Port 8 (`dp2` / `eth1` / `br-lan`) form an isolated hardware L2 switching group `{0, 1, 2, 8}`.
 - **100% NSS Hardware Offload**: `eth0` (WAN) and `eth1` (LAN) are driven directly by `qca-nss-dp`, enabling full wire-speed NSS acceleration for NAT, PPPoE, bridging, and dual-band Wi-Fi (`nss-wifili`).
 
-For the complete official Motorcomm YT9215 register and bitfield database (extracted from `tbl_reg_list` in Xiaomi stock firmware `1.0.34`'s `yt_switch.ko`), see [**`YT9215_REGISTERS.md`**](YT9215_REGISTERS.md).
+For the complete official Motorcomm YT9215 register and bitfield database (extracted from `tbl_reg_list` in Xiaomi stock firmware `1.0.34`'s `yt_switch.ko`), see [**`docs/YT9215_REGISTERS.md`**](docs/YT9215_REGISTERS.md).
 
 ---
 
@@ -222,8 +222,8 @@ cd openwrt
 ## Repository Layout
 
 ```
-YT9215_REGISTERS.md  Complete official Motorcomm YT9215 register & bitfield reference
 config/              OpenWrt .config seed (xiaomi_ra80v2.config)
+docs/                Project docs & references (YT9215_REGISTERS.md, RA80V2_FINDINGS.md, etc.)
 feed/                QSDK 14.0 / 12.5.5 NSS packages (qca-nss-drv, qca-nss-ecm, qca-nss-clients,
                      qca-mcs, nss-firmware, nss-wifili-probe, sqm-scripts-nss, ipq-wifi-xiaomi_ax3000-v2)
 files/               rootfs overlay: nss-offload init scripts, LuCI hardware status, uci-defaults
@@ -232,7 +232,9 @@ openwrt/
   0001-*.patch       Platform and driver patches against the OpenWrt baseline
   tree/              New kernel files and DTBs (ipq5018-xiaomi-ax3000-v2.dts, yt9215-ra80v2.c, etc.)
   feeds/             Patches for luci and packages feeds
-scripts/setup.sh     Idempotently applies everything above to a clean OpenWrt v25.12.5 tree
+scripts/
+  setup.sh           Idempotently applies everything above to a clean OpenWrt v25.12.5 tree
+  makebin.sh         Local one-shot build script for Linux
 ```
 
 ---

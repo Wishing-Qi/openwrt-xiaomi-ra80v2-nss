@@ -89,7 +89,7 @@ flowchart LR
   - **LAN 通道**：背板 LAN 1..3（对应交换机 Port 0..2：LAN 1 = Port 0、LAN 2 = Port 1、LAN 3 = Port 2）与 SGMII 口（Port 8 → `dp2` / `eth1` / `br-lan`）在交换芯片内部完成二层线速交换，并与 WAN 组完全隔离。
 - **100% NSS 硬件加速**：`eth0`（WAN）与 `eth1`（LAN）直接由 `qca-nss-dp` 接管，配合 `qca-nss-ecm` 和 `ath11k` `nss-wifili` 实现有线 NAT/PPPoE 与双频 Wi-Fi 满速硬件卸载。
 
-完整的 YT9215 寄存器与位域定义（提取自小米原厂 `1.0.34` 固件 `yt_switch.ko` 的 `tbl_reg_list`）见仓库根目录的 [**`YT9215_REGISTERS.md`**](YT9215_REGISTERS.md)。
+完整的 YT9215 寄存器与位域定义（提取自小米原厂 `1.0.34` 固件 `yt_switch.ko` 的 `tbl_reg_list`）见 [**`docs/YT9215_REGISTERS.md`**](docs/YT9215_REGISTERS.md)。
 
 ---
 
@@ -222,8 +222,8 @@ cd openwrt
 ## 目录结构
 
 ```
-YT9215_REGISTERS.md  从原厂 1.0.34 提取的 YT9215 官方完整寄存器与位域速查表
 config/              OpenWrt .config 种子配置 (xiaomi_ra80v2.config)
+docs/                工程文档与参考（含 YT9215_REGISTERS.md、RA80V2_FINDINGS.md 等）
 feed/                QSDK 14.0 / 12.5.5 NSS 软件包 (qca-nss-drv, qca-nss-ecm, qca-nss-clients,
                      qca-mcs, nss-firmware, nss-wifili-probe, sqm-scripts-nss, ipq-wifi-xiaomi_ax3000-v2)
 files/               rootfs 覆盖层：nss-offload 启动脚本、LuCI 硬件状态面板、UCI 默认初始化脚本
@@ -232,7 +232,9 @@ openwrt/
   0001-*.patch       针对 OpenWrt 基线的平台与驱动补丁
   tree/              新增的内核文件与设备树（ipq5018-xiaomi-ax3000-v2.dts、yt9215-ra80v2.c 等）
   feeds/             针对 luci / packages feed 的补丁
-scripts/setup.sh     将本项目幂等地应用到干净的 OpenWrt v25.12.5 源码树
+scripts/
+  setup.sh           将本项目幂等地应用到干净的 OpenWrt v25.12.5 源码树
+  makebin.sh         Linux 本地一键构建脚本
 ```
 
 ---

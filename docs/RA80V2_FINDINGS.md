@@ -69,7 +69,7 @@ rootfs      0x2880000  length 0x5780000 (87.5 MiB)
 - **Port 8 SGMII 模式位（`0x8008c`）**：写成 `0x7a` 时 Port 8 MIB 全为 `0`；恢复为 **`0xfa`**（`0x80 | 0x7a`）后立刻恢复，`YT9215 Port 8 +0x5c`（`TxMulticast=106`）与 `switch0 port 2 RxMulti=106` 1:1 对应。逆向另见 `revsgmii` 分支掩码 `0x380` 置 `0x0`。
 - **VLAN1 拆分 PVID**：`1e2273d` 修改 `0x188008/0c` 与拆分 PVID 导致 `switch0 port 2 RxBroad` 从 `132` 跌至 `0`。修复为关闭入向 VLAN 过滤 `0x180280=0x0`、`VLAN1_HIGH (0x18800c)=0x0`（或参考驱动 `0xffffffff0043ff80`），端口隔离统一交给 `0x180294+p*4`（`bit=1` 隔离、`bit=0` 允许）。
 - **内部端口 `PORT_CTRL`（`0x80100+p*4`）**：`p=0..4` 掩码应为 `0xff`、值 `0xfa`，不可照搬 Port 8 置位 `BIT(9)`。
-- **保留硬件默认与 RMW**：按原厂 `fal_tiger_init` RMW 保留 `0x281000..0x281054`、`0x301000`、`0x302000`、`0x2801d0`（`0x14a`），保留 `0x210010=0x41`，全局端口使能 `0x8002c |= 0x11fff`。完整寄存器表已沉淀至 `YT9215_REGISTERS.md`。
+- **保留硬件默认与 RMW**：按原厂 `fal_tiger_init` RMW 保留 `0x281000..0x281054`、`0x301000`、`0x302000`、`0x2801d0`（`0x14a`），保留 `0x210010=0x41`，全局端口使能 `0x8002c |= 0x11fff`。完整寄存器表已沉淀至 [YT9215_REGISTERS.md](YT9215_REGISTERS.md)。
 
 ### 2.4 `qca-ssdk` Port 2 `netdev change notify` 返回 `-21`
 

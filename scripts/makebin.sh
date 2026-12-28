@@ -72,6 +72,7 @@ if [ ! -f "$OW/files/etc/apk/keys/vantage-signing.pem" ]; then
     wget -qO "$OW/files/etc/apk/keys/vantage-signing.pem" \
         https://anothadev.github.io/luci-theme-vantage/vantage-signing.pem
 fi
+echo "c8a6c83eeb49ca2407932fb5e95785776128cef87db75ebaea0fe4171eee2157  $OW/files/etc/apk/keys/vantage-signing.pem" | sha256sum -c -
 
 if [ ! -d "$WORK/imm-luci/.git" ]; then
     git clone --depth 1 --filter=blob:none --sparse https://github.com/immortalwrt/luci.git "$WORK/imm-luci"
@@ -116,12 +117,46 @@ CONFIG_PACKAGE_luci-i18n-ramfree-zh-cn=y
 CONFIG_PACKAGE_smartdns=y
 CONFIG_PACKAGE_luci-app-smartdns=y
 CONFIG_PACKAGE_luci-i18n-smartdns-zh-cn=y
-CONFIG_ZRAM_BACKEND_ZSTD=y
-CONFIG_ZRAM_DEF_COMP_ZSTD=y
+CONFIG_PACKAGE_kmod-qca-nss-drv-qdisc=y
+CONFIG_PACKAGE_kmod-qca-nss-drv-igs=y
+CONFIG_PACKAGE_sqm-scripts=y
+CONFIG_PACKAGE_sqm-scripts-nss=y
+CONFIG_PACKAGE_luci-app-sqm=y
+CONFIG_PACKAGE_luci-i18n-sqm-zh-cn=y
+CONFIG_PACKAGE_kmod-zram=y
+CONFIG_KERNEL_ZRAM_BACKEND_LZO=y
+CONFIG_KERNEL_ZRAM_BACKEND_LZ4=y
+CONFIG_KERNEL_ZRAM_BACKEND_ZSTD=y
+CONFIG_KERNEL_ZRAM_DEF_COMP_ZSTD=y
+CONFIG_PACKAGE_kmod-lib-lzo=y
+CONFIG_PACKAGE_kmod-lib-lz4=y
+CONFIG_PACKAGE_kmod-lib-zstd=y
 CONFIG_DEVEL=y
 CONFIG_CCACHE=y
 EOC
 make defconfig
+
+missing=0
+for sym in \
+    CONFIG_TARGET_qualcommax_ipq50xx_DEVICE_xiaomi_ax3000-v2 \
+    CONFIG_PACKAGE_kmod-qca-nss-drv \
+    CONFIG_PACKAGE_kmod-qca-nss-ecm \
+    CONFIG_NSS_DRV_WIFIOFFLOAD_ENABLE \
+    CONFIG_NSS_FIRMWARE_VERSION_12_5 \
+    CONFIG_NSS_MEM_PROFILE_MEDIUM \
+    CONFIG_PACKAGE_kmod-qca-nss-drv-qdisc \
+    CONFIG_PACKAGE_kmod-qca-nss-drv-igs \
+    CONFIG_PACKAGE_sqm-scripts-nss \
+    CONFIG_PACKAGE_luci-app-sqm \
+    CONFIG_PACKAGE_kmod-zram \
+    CONFIG_KERNEL_ZRAM_BACKEND_LZO \
+    CONFIG_KERNEL_ZRAM_BACKEND_LZ4 \
+    CONFIG_KERNEL_ZRAM_BACKEND_ZSTD \
+    CONFIG_KERNEL_ZRAM_DEF_COMP_ZSTD
+do
+    grep -q "^${sym}=y" .config || { echo "错误: 关键配置项缺失: $sym"; missing=1; }
+done
+[ "$missing" = 0 ] || exit 1
 
 # 9. 若已经是增量编译环境，先重编 mac80211 (确保 ath11k 新补丁重新解包编译)
 if [ -d "$OW/build_dir/target-aarch64_cortex-a53_musl" ]; then
