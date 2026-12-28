@@ -13,7 +13,7 @@ include $(TOPDIR)/rules.mk
 # plane is up.
 PKG_NAME:=sqm-scripts-nss
 PKG_VERSION:=20260215
-PKG_RELEASE:=5
+PKG_RELEASE:=6
 
 include $(INCLUDE_DIR)/package.mk
 
