@@ -1,0 +1,7 @@
+NSS-accelerated SQM without WAN ingress IGS (workaround for IPQ5018 PPPoE + IGS).
+Shapes upload on physical WAN egress ($IFACE, e.g. eth0) and download on LAN bridge
+member ports egress (auto-discovered from br-lan: eth1, phy0-ap0, phy1-ap0; or set
+`option lan_ifaces 'eth1 phy1-ap0'` in /etc/config/sqm).
+Avoids `eth0 -> ifb@eth0 -> pppoe` so PPPoE download stays 100% NSS hardware-offloaded.
+Select Queueing discipline `fq_codel` and Link Layer Adaptation `none` in LuCI.
+Requires kmod-qca-nss-drv-qdisc and an armed NSS data plane.

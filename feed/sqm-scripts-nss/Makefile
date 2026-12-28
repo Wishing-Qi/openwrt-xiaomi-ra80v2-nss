@@ -13,7 +13,7 @@ include $(TOPDIR)/rules.mk
 # plane is up.
 PKG_NAME:=sqm-scripts-nss
 PKG_VERSION:=20260215
-PKG_RELEASE:=4
+PKG_RELEASE:=5
 
 include $(INCLUDE_DIR)/package.mk
 
@@ -37,6 +37,8 @@ define Package/sqm-scripts-nss/install
 	$(INSTALL_DIR) $(1)/usr/lib/sqm
 	$(INSTALL_DATA) ./files/nss-edma.qos $(1)/usr/lib/sqm/
 	$(INSTALL_DATA) ./files/nss-edma.qos.help $(1)/usr/lib/sqm/
+	$(INSTALL_DATA) ./files/nss-pppoe-egress.qos $(1)/usr/lib/sqm/
+	$(INSTALL_DATA) ./files/nss-pppoe-egress.qos.help $(1)/usr/lib/sqm/
 endef
 
 $(eval $(call BuildPackage,sqm-scripts-nss))

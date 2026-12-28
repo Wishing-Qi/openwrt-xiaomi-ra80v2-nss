@@ -1,0 +1,290 @@
+#!/bin/sh
+# shellcheck disable=2086,3010,1091,3043,2034
+###############################################################################
+# nss-pppoe-egress.qos -- NSS HW-accelerated SQM without WAN ingress IGS
+#
+# Workaround for IPQ5018 NSS.FW.12.5-210 where WAN PPPoE + IGS (eth0 ->
+# ifb@eth0 -> pppoe base node) triggers `pppoe_short_packet_length` on every
+# download frame and punts traffic back to the host CPU (~95 Mbps cap).
+#
+# Shaping topology (all accel_mode 0 on NSS cores, zero IGS):
+#   * UPLOAD (egress):   WAN physical port ($IFACE, e.g. eth0)
+#                          nsstbl -> [nssprio -> nsspfifo + ] nssfq_codel
+#   * DOWNLOAD (egress): LAN bridge member ports (auto-discovered from
+#                          /sys/class/net/br-lan/brif/*, e.g. eth1, phy0-ap0,
+#                          phy1-ap0; or override via `option lan_ifaces`).
+#                          Each port shapes egress at DOWNLINK independently
+#                          on NSS cores. If a port (e.g. a Wi-Fi vdev) refuses
+#                          NSS qdisc attachment, it is skipped cleanly with a
+#                          warning so wired eth1 shaping stays active.
+###############################################################################
+
+. /lib/functions.sh
+. /lib/functions/network.sh
+. "${SQM_LIB_DIR}/defaults.sh"
+
+MAXQLIMIT_MS=15
+MINLIMIT=64
+NSS_LIMIT_CAP=2048
+FASTLANE_LIMIT=64
+
+calc_limit() {
+	local speed=$1 mtu=$2 delay_ms=$3
+	local limit
+
+	limit=$(( speed * 125 * delay_ms / 1000 / mtu ))
+	if [ "$limit" -lt "$MINLIMIT" ]; then
+		limit=$MINLIMIT
+	elif [ "$limit" -gt "$NSS_LIMIT_CAP" ]; then
+		limit=$NSS_LIMIT_CAP
+	fi
+	echo "$limit"
+}
+
+auto_detect_wan_overhead() {
+	local proto device oh=22 # 18 ethernet + 4 NSS
+
+	proto=$(uci -q get "network.${IFACE}.proto")
+	device=$(uci -q get "network.${IFACE}.device")
+	if [ -z "$proto" ]; then
+		proto=$(uci -q get network.wan.proto)
+		device=$(uci -q get network.wan.device)
+	fi
+
+	case "$proto" in
+	pppoe)  oh=$((oh + 10)) ;;
+	dslite) oh=$((oh + 40)) ;;
+	map)    oh=$((oh + 20)) ;;
+	esac
+
+	case "$device" in
+	*.*) oh=$((oh + 4)) ;;
+	esac
+
+	sqm_log "auto_detect_wan_overhead: proto=${proto:-static} device=${device:-$IFACE} -> ${oh} bytes"
+	echo "$oh"
+}
+
+calc_wan_mtu() {
+	local mtu overhead
+	mtu=$(get_mtu "$IFACE")
+	overhead="${OVERHEAD}"
+	if [ "${overhead}" -eq 0 ] 2>/dev/null || [ -z "${overhead}" ]; then
+		overhead=$(auto_detect_wan_overhead)
+	fi
+	echo $((mtu + overhead))
+}
+
+get_lan_ifaces() {
+	local cfg_ifaces d list=""
+
+	cfg_ifaces=$(uci -q get "sqm.${IFACE}.lan_ifaces")
+	if [ -z "$cfg_ifaces" ]; then
+		cfg_ifaces=$(uci -q get sqm.@queue[0].lan_ifaces)
+	fi
+	if [ -n "$cfg_ifaces" ]; then
+		echo "$cfg_ifaces"
+		return 0
+	fi
+
+	for d in /sys/class/net/br-lan/brif/*; do
+		[ -e "$d" ] || continue
+		list="${list} $(basename "$d")"
+	done
+	echo "${list# }"
+}
+
+fastlane_enabled() {
+	local val
+	val=$(uci -q get "sqm.${IFACE}.fastlane")
+	[ -z "$val" ] && val=$(uci -q get sqm.@queue[0].fastlane)
+	[ "$val" != "0" ]
+}
+
+add_nsstbl() {
+	local iface=$1 speed=$2 burst_us=$3 mtu=$4
+	local burst
+
+	burst=$(get_burst "${mtu}" "${speed}" "${burst_us}")
+	burst=$(( ((burst + mtu / 2) / mtu) * mtu ))
+	[ "$burst" -lt "$mtu" ] && burst=$mtu
+
+	$TC qdisc add dev "$iface" root handle 1: \
+		nsstbl rate "${speed}kbit" burst "$burst" mtu "$mtu" accel_mode 0
+}
+
+add_nssfq_codel() {
+	local iface=$1 speed=$2 target=$3 limit=$4 mtu=$5 opts=$6 ecn=$7 parent=${8:-1:}
+	local quantum
+
+	if [ -n "$ecn" ] && [ "$(get_ecn "$ecn")" = "ecn" ]; then
+		sqm_log "add_nssfq_codel: NSS firmware ignores ECN on ${iface}"
+	fi
+
+	case "$opts" in
+	*interval*) ;;
+	*) opts="interval 100ms ${opts}" ;;
+	esac
+
+	case "$opts" in
+	*quantum*) ;;
+	*)
+		quantum=$mtu
+		if [ "$speed" -lt 100000 ]; then
+			quantum=$(((mtu / 5) + 1))
+		fi
+		opts="$(get_quantum ${quantum}) ${opts}"
+		;;
+	esac
+
+	case "$opts" in
+	*flows*) ;;
+	*) opts="flows 1024 ${opts}" ;;
+	esac
+
+	# shellcheck disable=2046
+	$TC qdisc add dev "$iface" parent "$parent" handle 10: nssfq_codel \
+		$(get_limit "$limit") $(get_target "$target" "$speed") \
+		${opts} set_default accel_mode 0
+}
+
+attach_egress_tree() {
+	local iface=$1 speed=$2 target=$3 limit=$4 burst_us=$5 mtu=$6 opts=$7 ecn=$8
+
+	SILENT=1 $TC qdisc del dev "$iface" root 2>/dev/null
+
+	add_nsstbl "$iface" "$speed" "$burst_us" "$mtu" || return 1
+
+	if fastlane_enabled; then
+		$TC qdisc add dev "$iface" parent 1: handle 2: nssprio bands 2 accel_mode 0 || {
+			SILENT=1 $TC qdisc del dev "$iface" root 2>/dev/null
+			return 1
+		}
+		$TC qdisc add dev "$iface" parent 2:1 handle 100: nsspfifo limit "${FASTLANE_LIMIT}" accel_mode 0 || {
+			SILENT=1 $TC qdisc del dev "$iface" root 2>/dev/null
+			return 1
+		}
+		add_nssfq_codel "$iface" "$speed" "$target" "$limit" "$mtu" "$opts" "$ecn" "2:2" || {
+			SILENT=1 $TC qdisc del dev "$iface" root 2>/dev/null
+			return 1
+		}
+		return 0
+	fi
+
+	add_nssfq_codel "$iface" "$speed" "$target" "$limit" "$mtu" "$opts" "$ecn" "1:" || {
+		SILENT=1 $TC qdisc del dev "$iface" root 2>/dev/null
+		return 1
+	}
+}
+
+egress() {
+	local mtu limit
+
+	[ -z "$ETARGET" ] && ETARGET="5ms"
+	mtu=$(calc_wan_mtu)
+	limit="${ELIMIT:-$(calc_limit "${UPLINK}" "${mtu}" "${MAXQLIMIT_MS}")}"
+
+	attach_egress_tree "$IFACE" "$UPLINK" "$ETARGET" "$limit" "$ESHAPER_BURST_DUR_US" "$mtu" "$EQDISC_OPTS" "$EECN" || {
+		sqm_error "egress: failed to attach NSS shaper on ${IFACE}"
+		return 1
+	}
+	sqm_log "egress: ${IFACE} shaped at ${UPLINK} kbps (mtu=${mtu}, limit=${limit}p)"
+}
+
+ingress() {
+	local lan_ifaces dev mtu=1514 limit ok=0
+
+	# Ensure no stale WAN IGS ingress filter remains on $IFACE.
+	SILENT=1 $TC qdisc del dev "$IFACE" ingress 2>/dev/null
+
+	[ -z "$ITARGET" ] && ITARGET="5ms"
+	limit="${ILIMIT:-$(calc_limit "${DOWNLINK}" "${mtu}" "${MAXQLIMIT_MS}")}"
+	lan_ifaces=$(get_lan_ifaces)
+
+	if [ -z "$lan_ifaces" ]; then
+		sqm_warn "ingress: no br-lan member ports found; download shaping skipped"
+		return 1
+	fi
+
+	for dev in $lan_ifaces; do
+		if [ ! -e "/sys/class/net/${dev}" ]; then
+			sqm_warn "ingress: LAN port ${dev} does not exist, skipping"
+			continue
+		fi
+		if attach_egress_tree "$dev" "$DOWNLINK" "$ITARGET" "$limit" "$ISHAPER_BURST_DUR_US" "$mtu" "$IQDISC_OPTS" "$IECN"; then
+			sqm_log "ingress (LAN egress): ${dev} shaped at ${DOWNLINK} kbps (limit=${limit}p)"
+			ok=$((ok + 1))
+		else
+			sqm_warn "ingress (LAN egress): ${dev} rejected NSS qdisc, skipping"
+		fi
+	done
+
+	[ "$ok" -gt 0 ] || {
+		sqm_error "ingress: failed to attach NSS shaper to any LAN port (${lan_ifaces})"
+		return 1
+	}
+	return 0
+}
+
+sqm_prepare_script() {
+	if [ ! -d /sys/module/qca_nss_drv ]; then
+		sqm_error "sqm_prepare_script: qca-nss-drv not loaded; refusing to load qca_nss_qdisc"
+		return 1
+	fi
+
+	if [ ! -d /sys/module/qca_nss_qdisc ]; then
+		sqm_log "sqm_prepare_script: loading qca_nss_qdisc"
+		modprobe -v qca_nss_qdisc 2>>"${OUTPUT_TARGET}" || {
+			sqm_error "sqm_prepare_script: failed to load qca_nss_qdisc"
+			return 1
+		}
+	fi
+}
+
+sqm_start() {
+	local dev
+
+	[ -n "$IFACE" ] || return 1
+
+	ipt_log_restart
+	sqm_prepare_script || return $?
+
+	if [ "${UPLINK}" -ne 0 ]; then
+		CUR_DIRECTION="egress"
+		egress || sqm_warn "sqm_start: egress setup failed"
+	else
+		SILENT=1 $TC qdisc del dev "${IFACE}" root 2>/dev/null
+		sqm_log "sqm_start: egress shaping disabled (UPLINK=0)"
+	fi
+
+	if [ "${DOWNLINK}" -ne 0 ]; then
+		CUR_DIRECTION="ingress"
+		ingress || sqm_warn "sqm_start: LAN-egress download setup failed"
+	else
+		for dev in $(get_lan_ifaces); do
+			SILENT=1 $TC qdisc del dev "$dev" root 2>/dev/null
+		done
+		sqm_log "sqm_start: download shaping disabled (DOWNLINK=0)"
+	fi
+
+	return 0
+}
+
+sqm_stop() {
+	local dev
+
+	[ -n "$IFACE" ] || return 1
+	sqm_log "sqm_stop: tearing down NSS egress SQM on ${IFACE} and LAN ports"
+
+	SILENT=1 $TC qdisc del dev "$IFACE" root 2>/dev/null
+	SILENT=1 $TC qdisc del dev "$IFACE" ingress 2>/dev/null
+
+	for dev in $(get_lan_ifaces); do
+		SILENT=1 $TC qdisc del dev "$dev" root 2>/dev/null
+	done
+
+	ipt_log_rewind
+	return 0
+}
+
+# vim: ft=sh ts=2 sw=2 sts=2 et
