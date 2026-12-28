@@ -243,6 +243,20 @@ p.write_text(t.replace(old, new, 1))
     echo "  patched luci-mod-system system.js: added lzo-rle to ZRam Compression Algorithm menu"
 fi
 
+LUCI_FW_ZONES_JS="$OW/feeds/luci/applications/luci-app-firewall/htdocs/luci-static/resources/view/firewall/zones.js"
+if [ -f "$LUCI_FW_ZONES_JS" ] && grep -q "if (L.hasSystemFeature('offloading'))" "$LUCI_FW_ZONES_JS"; then
+    python3 -c '
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+t = p.read_text()
+old = "if (L.hasSystemFeature(\x27offloading\x27)) {"
+new = "if (false && L.hasSystemFeature(\x27offloading\x27)) {"
+assert old in t, f"pattern not found in {p}"
+p.write_text(t.replace(old, new, 1))
+' "$LUCI_FW_ZONES_JS"
+    echo "  patched luci-app-firewall zones.js: hid Routing/NAT Offloading UI (NSS manages hardware offload)"
+fi
+
 # ---------------------------------------------------------------- 6. rootfs overlay
 say "Installing the rootfs overlay"
 mkdir -p "$OW/files"
