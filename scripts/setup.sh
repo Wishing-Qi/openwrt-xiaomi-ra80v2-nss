@@ -257,6 +257,31 @@ p.write_text(t.replace(old, new, 1))
     echo "  patched luci-app-firewall zones.js: hid Routing/NAT Offloading UI (NSS manages hardware offload)"
 fi
 
+LUCI_WRL_JS="$OW/feeds/luci/modules/luci-mod-network/htdocs/luci-static/resources/view/network/wireless.js"
+if [ -f "$LUCI_WRL_JS" ] && ! grep -q "form.Flag, 'uapsd'" "$LUCI_WRL_JS"; then
+    python3 -c '
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+t = p.read_text()
+old = (
+    "\t\t\t\t\to = ss.taboption(\x27general\x27, form.Flag, \x27wmm\x27, _(\x27WMM Mode\x27), _(\x27Where Wi-Fi Multimedia (WMM) Mode QoS is disabled, clients may be limited to 802.11a/802.11g rates.\x27));\n"
+    "\t\t\t\t\to.depends(\x27mode\x27, \x27ap\x27);\n"
+    "\t\t\t\t\to.depends(\x27mode\x27, \x27ap-wds\x27);\n"
+    "\t\t\t\t\to.default = o.enabled;"
+)
+new = old + (
+    "\n\n"
+    "\t\t\t\t\to = ss.taboption(\x27general\x27, form.Flag, \x27uapsd\x27, _(\x27U-APSD\x27), _(\x27WMM Power Save (Unscheduled Automatic Power Save Delivery). Disable if clients experience latency spikes or sleep issues.\x27));\n"
+    "\t\t\t\t\to.depends({ mode: \x27ap\x27, wmm: \x271\x27 });\n"
+    "\t\t\t\t\to.depends({ mode: \x27ap-wds\x27, wmm: \x271\x27 });\n"
+    "\t\t\t\t\to.default = o.enabled;"
+)
+assert old in t, f"pattern not found in {p}"
+p.write_text(t.replace(old, new, 1))
+' "$LUCI_WRL_JS"
+    echo "  patched luci-mod-network wireless.js: added independent U-APSD toggle"
+fi
+
 # ---------------------------------------------------------------- 6. rootfs overlay
 say "Installing the rootfs overlay"
 mkdir -p "$OW/files"
