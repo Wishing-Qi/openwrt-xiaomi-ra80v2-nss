@@ -165,12 +165,6 @@ jobs:
           CONFIG_PACKAGE_smartdns=y
           CONFIG_PACKAGE_luci-app-smartdns=y
           CONFIG_PACKAGE_luci-i18n-smartdns-zh-cn=y
-          CONFIG_PACKAGE_kmod-qca-nss-drv-qdisc=y
-          CONFIG_PACKAGE_kmod-qca-nss-drv-igs=y
-          CONFIG_PACKAGE_sqm-scripts=y
-          CONFIG_PACKAGE_sqm-scripts-nss=y
-          CONFIG_PACKAGE_luci-app-sqm=y
-          CONFIG_PACKAGE_luci-i18n-sqm-zh-cn=y
           CONFIG_PACKAGE_kmod-zram=y
           CONFIG_KERNEL_ZRAM_BACKEND_LZO=y
           CONFIG_KERNEL_ZRAM_BACKEND_LZ4=y
@@ -221,13 +215,7 @@ jobs:
             CONFIG_PACKAGE_luci-app-autoreboot \
             CONFIG_PACKAGE_luci-app-ramfree \
             CONFIG_PACKAGE_smartdns \
-            CONFIG_PACKAGE_luci-app-smartdns \
-            CONFIG_PACKAGE_kmod-qca-nss-drv-qdisc \
-            CONFIG_PACKAGE_kmod-qca-nss-drv-igs \
-            CONFIG_PACKAGE_sqm-scripts \
-            CONFIG_PACKAGE_sqm-scripts-nss \
-            CONFIG_PACKAGE_luci-app-sqm \
-            CONFIG_PACKAGE_luci-i18n-sqm-zh-cn
+            CONFIG_PACKAGE_luci-app-smartdns
           do
             if grep -q "^${sym}=y" .config; then
               echo "  ok   $sym"

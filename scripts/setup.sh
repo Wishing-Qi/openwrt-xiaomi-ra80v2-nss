@@ -231,7 +231,15 @@ fi
 
 LUCI_SYS_JS="$OW/feeds/luci/modules/luci-mod-system/htdocs/luci-static/resources/view/system/system.js"
 if [ -f "$LUCI_SYS_JS" ] && ! grep -q "o.value('lzo-rle'" "$LUCI_SYS_JS"; then
-    sed -i "/o\.value('lzo', 'lzo');/a \\\\\t\to.value('lzo-rle', 'lzo-rle');" "$LUCI_SYS_JS"
+    python3 -c '
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+t = p.read_text()
+old = "o.value(\x27lzo\x27, \x27lzo\x27);"
+new = old + "\n\t\to.value(\x27lzo-rle\x27, \x27lzo-rle\x27);"
+assert old in t, f"pattern not found in {p}"
+p.write_text(t.replace(old, new, 1))
+' "$LUCI_SYS_JS"
     echo "  patched luci-mod-system system.js: added lzo-rle to ZRam Compression Algorithm menu"
 fi
 
