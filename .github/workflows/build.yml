@@ -181,7 +181,6 @@ jobs:
           CONFIG_PACKAGE_kmod-lib-zstd=y
           CONFIG_DEVEL=y
           CONFIG_CCACHE=y
-          CONFIG_LOCALMIRROR="https://sources.openwrt.org"
           EOF
           make defconfig
 
@@ -257,9 +256,16 @@ jobs:
 
       - name: Download sources
         run: |
+          set +e
           set -uo pipefail
           cd openwrt
           mkdir -p dl
+          # Prevent download.pl's curl (which only sets --connect-timeout 5) from hanging forever at 0 B/s.
+          cat > "$HOME/.curlrc" << 'CURLRC'
+          --speed-limit 1024
+          --speed-time 15
+          --max-time 120
+          CURLRC
           export GIT_HTTP_LOW_SPEED_LIMIT=1000
           export GIT_HTTP_LOW_SPEED_TIME=30
           clean_partials() {
@@ -269,8 +275,8 @@ jobs:
           ok=0
           for attempt in 1 2 3; do
             case "$attempt" in
-              1) jobs=8; tmo=480 ;;
-              2) jobs=2; tmo=480 ;;
+              1) jobs=4; tmo=600 ;;
+              2) jobs=2; tmo=600 ;;
               3) jobs=1; tmo=600 ;;
             esac
             echo "=== Download attempt $attempt/3 (-j${jobs}, timeout ${tmo}s) ==="
@@ -286,12 +292,12 @@ jobs:
               ok=1
               break
             fi
-            echo "::warning::make download attempt $attempt exited with $rc; retrying in 15s..."
+            echo "::warning::make download attempt $attempt exited with $rc; last 25 log lines:"
+            tail -n 25 /tmp/dl.log 2>/dev/null || true
             sleep 15
           done
           if [ "$ok" -ne 1 ]; then
             echo "::error::make download failed after 3 attempts"
-            tail -n 80 /tmp/dl.log 2>/dev/null || true
             exit 1
           fi
 
