@@ -181,6 +181,7 @@ jobs:
           CONFIG_PACKAGE_kmod-lib-zstd=y
           CONFIG_DEVEL=y
           CONFIG_CCACHE=y
+          CONFIG_LOCALMIRROR="https://sources.openwrt.org"
           EOF
           make defconfig
 
@@ -246,11 +247,53 @@ jobs:
           prefix: ${{ github.workspace }}/openwrt
           mixkey: ${{ env.OPENWRT_REF }}-qualcommax-ipq50xx
 
+      - name: Cache OpenWrt dl sources
+        uses: actions/cache@v4
+        with:
+          path: openwrt/dl
+          key: openwrt-dl-${{ env.OPENWRT_REF }}-${{ hashFiles('ra80v2-nss/config/xiaomi_ra80v2.config') }}
+          restore-keys: |
+            openwrt-dl-${{ env.OPENWRT_REF }}-
+
       - name: Download sources
         run: |
+          set -uo pipefail
           cd openwrt
-          make download -j8 V=s 2>&1 | grep -iE '^(Downloading|ERROR|.*failed)' || true
-          find dl -size -1024c -type f -print -delete || true
+          mkdir -p dl
+          export GIT_HTTP_LOW_SPEED_LIMIT=1000
+          export GIT_HTTP_LOW_SPEED_TIME=30
+          clean_partials() {
+            rm -f dl/*.dl 2>/dev/null || true
+            find dl -size -1024c -type f -print -delete 2>/dev/null || true
+          }
+          ok=0
+          for attempt in 1 2 3; do
+            case "$attempt" in
+              1) jobs=8; tmo=480 ;;
+              2) jobs=2; tmo=480 ;;
+              3) jobs=1; tmo=600 ;;
+            esac
+            echo "=== Download attempt $attempt/3 (-j${jobs}, timeout ${tmo}s) ==="
+            if [ "$attempt" -lt 3 ]; then
+              timeout "$tmo" make download -j"$jobs" V=s 2>&1 | tee /tmp/dl.log | grep -iE '^(Downloading|ERROR|.*failed)'
+              rc=${PIPESTATUS[0]}
+            else
+              timeout "$tmo" make download -j1 V=s 2>&1 | tee /tmp/dl.log
+              rc=${PIPESTATUS[0]}
+            fi
+            clean_partials
+            if [ "$rc" -eq 0 ]; then
+              ok=1
+              break
+            fi
+            echo "::warning::make download attempt $attempt exited with $rc; retrying in 15s..."
+            sleep 15
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "::error::make download failed after 3 attempts"
+            tail -n 80 /tmp/dl.log 2>/dev/null || true
+            exit 1
+          fi
 
       - name: Build target firmware
         id: build
