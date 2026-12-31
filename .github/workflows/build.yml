@@ -260,12 +260,16 @@ jobs:
           set -uo pipefail
           cd openwrt
           mkdir -p dl
-          # Prevent download.pl's curl (which only sets --connect-timeout 5) from hanging forever at 0 B/s.
+          # Prevent download.pl's curl (which only sets --connect-timeout 5) from hanging forever at 0 B/s,
+          # while allowing slow-but-steady mirrors enough time for multi-MB tarballs.
           cat > "$HOME/.curlrc" << 'CURLRC'
-          --speed-limit 1024
-          --speed-time 15
-          --max-time 120
+          --speed-limit 2048
+          --speed-time 25
+          --max-time 420
           CURLRC
+          # GNU Savannah git:// frequently stalls on GitHub runners; use GitHub's official gnulib mirror.
+          git config --global url."https://github.com/coreutils/gnulib.git".insteadOf "git://git.git.savannah.gnu.org/gnulib.git"
+          git config --global url."https://github.com/coreutils/gnulib.git".insteadOf "https://git.savannah.gnu.org/git/gnulib.git"
           export GIT_HTTP_LOW_SPEED_LIMIT=1000
           export GIT_HTTP_LOW_SPEED_TIME=30
           clean_partials() {
@@ -281,7 +285,7 @@ jobs:
             esac
             echo "=== Download attempt $attempt/3 (-j${jobs}, timeout ${tmo}s) ==="
             if [ "$attempt" -lt 3 ]; then
-              timeout "$tmo" make download -j"$jobs" V=s 2>&1 | tee /tmp/dl.log | grep -iE '^(Downloading|ERROR|.*failed)'
+              timeout "$tmo" make download -j"$jobs" V=s 2>&1 | tee /tmp/dl.log | grep --line-buffered -iE '^(Downloading|ERROR|.*failed)'
               rc=${PIPESTATUS[0]}
             else
               timeout "$tmo" make download -j1 V=s 2>&1 | tee /tmp/dl.log
