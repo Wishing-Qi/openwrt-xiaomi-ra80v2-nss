@@ -31,7 +31,7 @@ env:
   CCACHE_MAXSIZE: 2G
   CCACHE_COMPRESS: "1"
   CCACHE_COMPILERCHECK: "none"
-  CCACHE_SLOPPINESS: "file_macro,time_macros,include_file_mtime,include_file_ctime,pch_defines,modules"
+  CCACHE_SLOPPINESS: "file_macro,time_macros,include_file_mtime,include_file_ctime,pch_defines,modules,random_seed,locale"
   CCACHE_CPP2: "1"
   CCACHE_NOHASHDIR: "1"
 
@@ -299,6 +299,7 @@ jobs:
         id: build
         run: |
           cd openwrt
+          ccache -z || true
           make -j$(nproc) || {
             echo "::warning::parallel build failed, retrying single-threaded for a readable log"
             make -j1 V=s
