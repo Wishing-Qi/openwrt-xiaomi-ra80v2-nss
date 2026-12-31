@@ -25,13 +25,14 @@ STOP=10
 FLAG=/etc/nss-boot-pending
 DISABLED=/etc/nss-disabled
 PBUF_EXTRA=800000        # vendor MP_256 value; 256 MB board
-# Cap high_water to match PBUF_EMPTY_POOL (4096) on 256 MB boards.
+# Cap high_water to 6144 (with PBUF_EMPTY_POOL=4096) on 256 MB boards.
 # With patch 0105 (alloc_skb -> kmalloc-4096 per buffer on kernel 6.12),
-# each buffer costs ~4.25 KB of unswappable kernel slab memory, and the NSS
-# firmware grows its custody pool towards high_water under traffic load and
-# never returns those buffers to Linux. Keeping high_water at 4096 saves
-# ~7-15 MB of permanently pinned kernel RAM under heavy load.
-PBUF_HIGH_WATER=4096
+# each buffer costs ~4.25 KB of unswappable kernel slab memory and NSS never
+# returns grown custody buffers to Linux. Idle dual-band RXDMA (2x1023) plus
+# EDMA already pin ~3000 pbufs, so 4096 starves under dual-band + SQM bursts
+# (118M+ wifili rx_desc_no_pb); 6144 leaves ~3100 burst headroom while keeping
+# MemAvailable around ~22-23 MB.
+PBUF_HIGH_WATER=6144
 PBUF_EMPTY_POOL=4096
 
 nss_log() { logger -t nss-offload "[+$(cut -d. -f1 /proc/uptime)s] $@"; }

@@ -122,6 +122,8 @@ YT9215 Port 8 与 IPQ5018 UNIPHY0/GMAC2 (`dp2`) 原生支持 `PORT_WRAPPER_SGMII
 
 修复：`struct ath11k_nss_peer` 新增 `last_rx`，在 create/authorize、非零收发统计、rxrate 与探测帧处刷新并填入 `sinfo->inactive_time`；对已授权在线 peer 的 `nullfunc` 使用 `ieee80211_tx_status_irqsafe()` 回传 `IEEE80211_TX_STAT_ACK`。实测修复后 Wi-Fi 6 客户端稳定在线 **`12h 38m`**。
 
+后续（2027-01-01）核对 Linux `6.18` `net/mac80211/sta_info.c` 进一步发现：`sta_set_sinfo()` 与 `sta_set_link_sinfo()` 在调用驱动 `sta_statistics` 之后会**无条件覆盖** `sinfo->inactive_time = jiffies - ieee80211_sta_last_active()`，导致 `991` 填进去的 NSS 活跃时间被冲掉、活跃终端每 5 分钟仍刷 `AP-STA-POLL-OK`。新增 `openwrt/tree/package/kernel/mac80211/patches/subsys/400-mac80211-preserve-driver-inactive-time.patch`，在驱动已置位 `NL80211_STA_INFO_INACTIVE_TIME` 时保留 `min(驱动上报值, mac80211 主机值)`。
+
 ### 4.2 `996` 底噪校准补丁连踩的五个坑
 
 为修正 QCN6122（5 GHz）底噪虚低至 `-116 / -110 dBm`（Vantage `wifi.js` 过滤 `dbm > -105`），移植 `WMI_PDEV_GET_NFCAL_POWER`（`996-ath11k-calibrated-noise-floor-from-nfcal-power.patch`）时连踩 5 坑：
@@ -152,7 +154,7 @@ YT9215 Port 8 与 IPQ5018 UNIPHY0/GMAC2 (`dp2`) 原生支持 `PORT_WRAPPER_SGMII
 
 ### 5.2 已回退的调优尝试
 
-- **`NSS_MEM_PROFILE_MEDIUM` → `LOW` → 回退 `MEDIUM`**：`LOW` 会将连接表从 `2048` 砍到 `512`（仅省 ~0.38 MB）；保持 `MEDIUM` 并将 `PBUF_HIGH_WATER` 锁在 **`4096`**（注：此处与 `WIFILI.md` 最终恢复 `16336` 的取舍不同）。
+- **`NSS_MEM_PROFILE_MEDIUM` → `LOW` → 回退 `MEDIUM`**：`LOW` 会将连接表从 `2048` 砍到 `512`（仅省 ~0.38 MB）；保持 `MEDIUM`。`PBUF_HIGH_WATER` 最初锁在 `4096`，但在双频 `nss-wifili`（各常驻 `1023` RXDMA 槽）+ EDMA + `nss-pppoe-egress.qos`（`phy1-ap0` `limit=792p`）并发下实测打穿缓冲池（`wifili[0]_rx_desc_no_pb = 1.188 亿`、`n2h_payload_alloc_fails = 1.853 亿`、`n2h_rx_queue[0]_drops = 6,227`）。放开至 `8192` 后 5 分钟内所有分配失败与丢包全部归零（NSS 按需稳定在 `tot_payloads = 5,927`），为兼顾 256 MB 内存余量（稳保 `MemAvailable ≈ 22–23 MB`），最终定稿 **`PBUF_EMPTY_POOL=4096` / `PBUF_HIGH_WATER=6144`**。
 - **缩减 `DP_REO_DST_RING_SIZE` / `MON_STATUS` → 回退**：32 个 REO 哈希桶全挤在 `ring[0]`，仅缩减非数据面环（`REO_STATUS` `2048→512`、`REFILL` `2048→1024`、`ERR_DST` `1024→512`）。
 - **sysctl 回调**：`min_free_kbytes=16384` 与 `vfs_cache_pressure=200` 在 173 MB 总内存下过度激进，调整为 `min_free_kbytes=8192`、`vfs_cache_pressure=125`、`vm.panic_on_oom=0`、`vm.swappiness=100`（`bdee879`）。
 
@@ -211,6 +213,8 @@ CONFIG_PACKAGE_kmod-lib-zstd=y
 - **`pppoe-wan` 16–19 s 频繁断流**：曾误判运营商限速/缺 `noreceive`，实际根因是 `modem` 静态接口误绑到了 **`eth1`（`br-lan` 子口）**，破坏桥接与 NSS 加速。改回 `eth0`、留空网关并划入 `wan` 区域做 NAT 后稳定。
 - **SmartDNS 与 IPv6 DNS 旁路**：`/etc/init.d/smartdns` 下载到 `conf.d/` 的规则不会自动加载，须写入 `conf_files` 且设 `enable_auto_update='1'`（否则重启清 crontab）；公网 IPv6 `/60` 下须另加 `forward_lan` `REJECT` 外网 `TCP/UDP 53`。
 - **局域网终端 7.27 GB 上行偷跑与关 FullCone 验证**：通道为 IPv6 `UDP 1888` + 全局 FullCone 暴露的 IPv4 `UDP 28701`；清 ECM（`1023 → 15`）+ 关 FullCone + 63 条 SmartDNS 规则后，21 分钟内上传降 **99.8%**，且街霸 6 纯 IPv4 仍 P2P 直连成功（中途曾误将 NetBird IPv6 探测当成游戏对手）。
+- **2026-12-31 `nf_conntrack` 32768 爆表 + `qcom_snand` 读页重试**：`20:28–20:33` 期间 `nf_conntrack` 满表持续 4.5 分钟（5 秒丢包 1500–3300 次，`dnsmasq`/`smartdns` 均报 `Operation not permitted`），期间 `20:31:28` 因内存/DMA 瞬时承压触发一次 `qcom_snand: failure in prep desc` / `ubi_io_read error -22`（UBI 重试恢复）。现网排查见单台手机通过 `UDP sport=9999` 挂 323 条随机目标端口 P2P 流；将 `30-ra80v2-min-free.conf` 中 `nf_conntrack_udp_timeout` 由 `60→20`、`udp_timeout_stream` 由 `180→60` 后，连接数由 `2592` 回落至 `~929`。
+- **2026-12-31 5 GHz 9 台终端集体 `excessive missing ACKs`**：`23:31:46–23:32:14` 28 秒内 `phy1-ap0` 9 台终端集体掉线（2.4G 正常）。叠加根因为：① `PBUF_HIGH_WATER=4096` 在双频 + SQM 下被打穿（`rx_desc_no_pb = 1.188 亿`、`n2h_payload_alloc_fails = 1.853 亿`）；② QCN6122 `fw_stats/pdev_stats` 累计 `PDEV resets = 31`、`PDEV continuous xretry = 738`、`MPDUs SW flushed = 566,669`；③ 信道 157（80 MHz）存在强同频源（含本机 Wi-Fi Direct `-44 dBm` 及相邻 `-60/-64 dBm` AP）且 5G 关闭了 `uapsd='0'`，放大休眠终端重传并触发固件 `WMI_PEER_STA_KICKOUT_EVENTID`。提高 `PBUF_HIGH_WATER` 至 `6144` 止住 NSS pbuf 饥饿；空口侧建议切离拥挤信道或关闭同频 Wi-Fi Direct，并视终端表现恢复 `uapsd=1` 或调整 `disassoc_low_ack`。
 
 ---
 

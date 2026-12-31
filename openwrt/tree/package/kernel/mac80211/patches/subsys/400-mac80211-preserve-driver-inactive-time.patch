@@ -1,0 +1,75 @@
+mac80211: preserve driver-reported inactive_time when more recent
+
+sta_set_sinfo() and sta_set_link_sinfo() call drv_sta_statistics() /
+drv_link_sta_statistics() and then unconditionally overwrite
+sinfo->inactive_time with jiffies - ieee80211_sta_last_active().
+
+For offload drivers such as ath11k with NSS wifili, data frames bypass
+mac80211's Rx/Tx paths, so mac80211's own last_active timestamp stays
+stale even while traffic flows continuously.  The driver already fills
+sinfo->inactive_time and sets NL80211_STA_INFO_INACTIVE_TIME from its
+offload stats, only for mac80211 to clobber it a few lines later and
+cause hostapd to poll every active station every ap_max_inactivity
+seconds.
+
+Keep the smaller (more recent) of the driver-reported and mac80211
+inactive times whenever the driver sets NL80211_STA_INFO_INACTIVE_TIME.
+
+--- a/net/mac80211/sta_info.c
++++ b/net/mac80211/sta_info.c
+@@ -2747,8 +2747,7 @@ static void sta_set_link_sinfo(struct st
+ 				link_sta_info->pub,
+ 				link_sinfo);
+ 
+-	link_sinfo->filled |= BIT_ULL(NL80211_STA_INFO_INACTIVE_TIME) |
+-			 BIT_ULL(NL80211_STA_INFO_BSS_PARAM) |
++	link_sinfo->filled |= BIT_ULL(NL80211_STA_INFO_BSS_PARAM) |
+ 			 BIT_ULL(NL80211_STA_INFO_RX_DROP_MISC);
+ 
+ 	if (sdata->vif.type == NL80211_IFTYPE_STATION) {
+@@ -2757,8 +2756,15 @@ static void sta_set_link_sinfo(struct st
+ 		link_sinfo->filled |= BIT_ULL(NL80211_STA_INFO_BEACON_LOSS);
+ 	}
+ 
+-	link_sinfo->inactive_time =
+-		jiffies_to_msecs(jiffies - ieee80211_sta_last_active(sta, link_id));
++	{
++		u32 inactive = jiffies_to_msecs(jiffies -
++				ieee80211_sta_last_active(sta, link_id));
++
++		if (!(link_sinfo->filled & BIT_ULL(NL80211_STA_INFO_INACTIVE_TIME)) ||
++		    inactive < link_sinfo->inactive_time)
++			link_sinfo->inactive_time = inactive;
++		link_sinfo->filled |= BIT_ULL(NL80211_STA_INFO_INACTIVE_TIME);
++	}
+ 
+ 	if (!(link_sinfo->filled & (BIT_ULL(NL80211_STA_INFO_TX_BYTES64) |
+ 				    BIT_ULL(NL80211_STA_INFO_TX_BYTES)))) {
+@@ -2975,8 +2981,7 @@ void sta_set_sinfo(struct sta_info *sta,
+ 		sinfo->rx_beacon = sdata->deflink.u.mgd.count_beacon_signal;
+ 
+ 	drv_sta_statistics(local, sdata, &sta->sta, sinfo);
+-	sinfo->filled |= BIT_ULL(NL80211_STA_INFO_INACTIVE_TIME) |
+-			 BIT_ULL(NL80211_STA_INFO_STA_FLAGS) |
++	sinfo->filled |= BIT_ULL(NL80211_STA_INFO_STA_FLAGS) |
+ 			 BIT_ULL(NL80211_STA_INFO_BSS_PARAM) |
+ 			 BIT_ULL(NL80211_STA_INFO_CONNECTED_TIME) |
+ 			 BIT_ULL(NL80211_STA_INFO_ASSOC_AT_BOOTTIME) |
+@@ -2990,8 +2995,15 @@ void sta_set_sinfo(struct sta_info *sta,
+ 
+ 	sinfo->connected_time = ktime_get_seconds() - sta->last_connected;
+ 	sinfo->assoc_at = sta->assoc_at;
+-	sinfo->inactive_time =
+-		jiffies_to_msecs(jiffies - ieee80211_sta_last_active(sta, -1));
++	{
++		u32 inactive = jiffies_to_msecs(jiffies -
++				ieee80211_sta_last_active(sta, -1));
++
++		if (!(sinfo->filled & BIT_ULL(NL80211_STA_INFO_INACTIVE_TIME)) ||
++		    inactive < sinfo->inactive_time)
++			sinfo->inactive_time = inactive;
++		sinfo->filled |= BIT_ULL(NL80211_STA_INFO_INACTIVE_TIME);
++	}
+ 
+ 	if (!(sinfo->filled & (BIT_ULL(NL80211_STA_INFO_TX_BYTES64) |
+ 			       BIT_ULL(NL80211_STA_INFO_TX_BYTES)))) {
